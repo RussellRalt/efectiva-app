@@ -359,7 +359,7 @@
 
   <!-- Supabase: registro, inicio de sesión y sincronización segura -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="auth.js?v=47"></script>
+  <script src="auth.js?v=48"></script>
   <!-- Sistema de modales temáticos (DEBE cargarse antes que el resto) -->
   <script src="modals.js?v=46"></script>
   <!-- Motor financiero estructurado multi-moneda (GTQ/USD en centavos) -->
@@ -369,37 +369,56 @@
   <!-- Vista Visual tipo Excel para el Motor Financiero -->
   <script src="finance_ui.js?v=46"></script>
   <!-- Módulo de Notas Modulares y Recordatorios Estructurados -->
-  <script src="notes_modular.js?v=46"></script>
+  <script src="notes_modular.js?v=48"></script>
   <!-- Script principal -->
-  <script src="script.js?v=47"></script>
+  <script src="script.js?v=48"></script>
   <!-- Alarma Perenne Anti-Ociosidad (requiere tarea en Play) -->
   <script src="idle_alarm.js?v=46"></script>
-  <script src="ai_chat.js?v=46"></script>
+  <script src="ai_chat.js?v=48"></script>
   <script>
-    if ('serviceWorker' in navigator) {
+    (function () {
+      const LOCAL_WEB_VER = 'efectiva-v48';
       const isCapacitorNative = !!(window.EfectivaAndroidBridge || (window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform()));
       if (isCapacitorNative) {
-        // En APK nativa Capacitor, desregistrar cualquier SW viejo para que nunca interfiera con el puente nativo ni sirva caché vieja
-        navigator.serviceWorker.getRegistrations().then(regs => {
-          regs.forEach(r => r.unregister().catch(() => {}));
-        }).catch(() => {});
-        if ('caches' in window) {
-          caches.keys().then(keys => keys.forEach(k => caches.delete(k).catch(() => {}))).catch(() => {});
-        }
-      } else {
-        let swReloading = false;
-        navigator.serviceWorker.addEventListener('controllerchange', () => {
-          if (swReloading) return;
-          swReloading = true;
-          window.location.reload();
-        });
-        window.addEventListener('load', () => {
-          navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then(reg => {
-            reg.update().catch(() => {});
-          }).catch(() => {});
-        });
+        // Verificador OTA en Capacitor WebView: evita quedarse con caché vieja de GitHub Pages (max-age=600)
+        try {
+          fetch('./sw.js?t=' + Date.now(), { cache: 'no-store' })
+            .then(r => (r && r.ok ? r.text() : ''))
+            .then(txt => {
+              const m = txt && txt.match(/CACHE\s*=\s*['"](efectiva-v\d+)['"]/);
+              const remoteVer = m && m[1];
+              if (remoteVer && remoteVer !== LOCAL_WEB_VER && sessionStorage.getItem('efectiva_ota_reloaded') !== remoteVer) {
+                sessionStorage.setItem('efectiva_ota_reloaded', remoteVer);
+                window.location.replace(window.location.pathname + '?ota=' + encodeURIComponent(remoteVer));
+              }
+            })
+            .catch(() => {});
+        } catch (_) {}
       }
-    }
+      if ('serviceWorker' in navigator) {
+        if (isCapacitorNative) {
+          // En APK nativa Capacitor, desregistrar cualquier SW viejo para que nunca interfiera con el puente nativo ni sirva caché vieja
+          navigator.serviceWorker.getRegistrations().then(regs => {
+            regs.forEach(r => r.unregister().catch(() => {}));
+          }).catch(() => {});
+          if ('caches' in window) {
+            caches.keys().then(keys => keys.forEach(k => caches.delete(k).catch(() => {}))).catch(() => {});
+          }
+        } else {
+          let swReloading = false;
+          navigator.serviceWorker.addEventListener('controllerchange', () => {
+            if (swReloading) return;
+            swReloading = true;
+            window.location.reload();
+          });
+          window.addEventListener('load', () => {
+            navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then(reg => {
+              reg.update().catch(() => {});
+            }).catch(() => {});
+          });
+        }
+      }
+    })();
   </script>
 </body>
 </html>

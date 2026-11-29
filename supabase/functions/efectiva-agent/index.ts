@@ -80,8 +80,14 @@ function createToolEngine(
   let mutated = false;
   const markMutated = () => { mutated = true; };
 
-  const findFolder = (id: string | null | undefined) =>
-    id ? state.folders.find((f) => f.id === id) || null : null;
+  const findFolder = (idOrName: string | null | undefined) => {
+    if (!idOrName || !Array.isArray(state.folders)) return null;
+    const raw = String(idOrName).trim();
+    const byId = state.folders.find((f) => f.id === raw);
+    if (byId) return byId;
+    const lower = raw.toLowerCase();
+    return state.folders.find((f) => String(f.name || '').trim().toLowerCase() === lower) || null;
+  };
 
   const findTask = (id: string | null | undefined) => {
     if (!id) return null;
@@ -282,11 +288,15 @@ function createToolEngine(
       if (folder.isDefaultRewards) return { ok: false, error: 'No se pueden crear tareas normales en la carpeta de recompensas.' };
       if (!nombre || !String(nombre).trim()) return { ok: false, error: 'Nombre de tarea vacío' };
 
+      if (!Array.isArray(folder.tasks)) folder.tasks = [];
+
       let task: any = null;
       let isUpdate = false;
+      let foundRef: any = null;
       if (tarea_id) {
         const found = findTask(tarea_id);
         if (!found) return { ok: false, error: 'Tarea a actualizar no encontrada' };
+        foundRef = found;
         task = found.task;
         isUpdate = true;
       } else {
@@ -312,10 +322,20 @@ function createToolEngine(
         let firstUncompleted = pasos.length;
 
         pasos.forEach((p: any) => {
-          const text = typeof p === 'string' ? p.trim() : String((p && (p.descripcion || p.texto || p.text)) || '').trim();
+          const text = typeof p === 'string'
+            ? p.trim()
+            : String((p && (p.descripcion || p.texto || p.text || p.nombre || p.titulo || p.step)) || '').trim();
           if (!text) return;
           parsedSteps.push(text);
-          const mins = typeof p === 'object' && p !== null && p.minutos !== undefined && p.minutos !== null ? Number(p.minutos) : null;
+          let mins: number | null = null;
+          if (typeof p === 'object' && p !== null) {
+            const rawMin = p.minutos ?? p.tiempo_minutos ?? p.min ?? p.duracion_min;
+            if (rawMin !== undefined && rawMin !== null && !isNaN(Number(rawMin))) {
+              mins = Number(rawMin);
+            } else if (p.segundos !== undefined && p.segundos !== null && !isNaN(Number(p.segundos))) {
+              mins = Number(p.segundos) / 60;
+            }
+          }
           if (mins !== null && !isNaN(mins) && mins >= 0) {
             parsedTimes.push(Math.round(mins * 60));
             hasAnyCustomMin = true;
@@ -328,13 +348,18 @@ function createToolEngine(
           }
         });
 
+        if (pasos.length > 0 && parsedSteps.length === 0) {
+          return { ok: false, error: 'El arreglo pasos no contiene descripciones válidas.' };
+        }
+
         task.steps = parsedSteps;
         if (hasAnyCustomMin) {
           task.stepTimes = parsedTimes;
           task.hasCustomStepTimes = true;
-          task.totalTime = tiempo_minutos && Number(tiempo_minutos) > 0
-            ? Math.round(Number(tiempo_minutos) * 60)
-            : parsedTimes.reduce((a, b) => a + b, 0);
+          const sumSec = parsedTimes.reduce((a, b) => a + b, 0);
+          task.totalTime = sumSec > 0
+            ? sumSec
+            : (tiempo_minutos && Number(tiempo_minutos) > 0 ? Math.round(Number(tiempo_minutos) * 60) : null);
         } else if (tiempo_minutos && Number(tiempo_minutos) > 0) {
           task.totalTime = Math.round(Number(tiempo_minutos) * 60);
           recalcStepTimes(task, true);
@@ -368,28 +393,37 @@ function createToolEngine(
       if (fecha_iso !== undefined) task.dueDate = fecha_iso ? String(fecha_iso) : null;
       if (Array.isArray(etiquetas)) task.tags = etiquetas.map((x: any) => String(x));
 
-      if (!Array.isArray(folder.tasks)) folder.tasks = [];
-      if (!isUpdate) {
-        if (posicion !== undefined && posicion !== null && !isNaN(Number(posicion))) {
-          const pos = Math.max(0, Math.min(folder.tasks.length, Number(posicion)));
-          folder.tasks.splice(pos, 0, task);
-        } else {
-          folder.tasks.push(task);
-        }
-      } else if (posicion !== undefined && posicion !== null && !isNaN(Number(posicion))) {
-        const curIdx = folder.tasks.findIndex((x: any) => x.id === task.id);
-        if (curIdx !== -1) {
-          folder.tasks.splice(curIdx, 1);
-          const pos = Math.max(0, Math.min(folder.tasks.length, Number(posicion)));
-          folder.tasks.splice(pos, 0, task);
-        }
+      const prevSameFolderIdx = isUpdate && foundRef && !foundRef.isFinished && foundRef.folder.id === folder.id
+        ? folder.tasks.findIndex((x: any) => x && x.id === task.id)
+        : -1;
+
+      // Eliminar cualquier copia previa de task.id en todas las carpetas (tasks y finished) antes de insertar
+      for (const f of state.folders) {
+        if (Array.isArray(f.tasks)) f.tasks = f.tasks.filter((t: any) => t && t.id !== task.id);
+        if (Array.isArray(f.finished)) f.finished = f.finished.filter((t: any) => t && t.id !== task.id);
+      }
+
+      if (posicion !== undefined && posicion !== null && !isNaN(Number(posicion))) {
+        const pos = Math.max(0, Math.min(folder.tasks.length, Number(posicion)));
+        folder.tasks.splice(pos, 0, task);
+      } else if (prevSameFolderIdx !== -1) {
+        const pos = Math.max(0, Math.min(folder.tasks.length, prevSameFolderIdx));
+        folder.tasks.splice(pos, 0, task);
+      } else {
+        folder.tasks.push(task);
+      }
+
+      if (!folder.tasks.some((t: any) => t && t.id === task.id)) {
+        return { ok: false, error: 'Error interno: la tarea no quedó persistida en la carpeta destino.' };
       }
 
       markMutated();
       return {
         ok: true,
-        mensaje: `Tarea "${task.name}" ${isUpdate ? 'actualizada' : 'creada'} atómicamente con ${task.steps.length} pasos.`,
+        mensaje: `Tarea "${task.name}" ${isUpdate ? 'actualizada' : 'creada'} en "${folder.name}" con ${task.steps.length} pasos.`,
         tarea_id: task.id,
+        carpeta_id: folder.id,
+        carpeta_nombre: folder.name,
       };
     },
 

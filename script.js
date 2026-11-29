@@ -1051,6 +1051,8 @@ function buildNoteItem(note) {
 function renderTasks() {
   const folder = folders.find(f => f.id === currentFolderId);
   if (!folder) return;
+  if (!Array.isArray(folder.tasks)) folder.tasks = [];
+  if (!Array.isArray(folder.finished)) folder.finished = [];
 
   tasksList.innerHTML = '';
   completedMiniFolderList.innerHTML = '';
@@ -1149,9 +1151,12 @@ function renderTasks() {
   completedMiniFolderList.innerHTML = '';
   folder.finished.forEach(task => completedMiniFolderList.appendChild(buildFinishedTaskItem(folder, task)));
 
-  document.querySelector('.mini-folder-icon').onclick = () => {
-    completedMiniFolder.classList.toggle('expanded');
-  };
+  const miniIcon = document.querySelector('.mini-folder-icon');
+  if (miniIcon) {
+    miniIcon.onclick = () => {
+      completedMiniFolder.classList.toggle('expanded');
+    };
+  }
 
   // Lógica del Selector Unificado de Modo (Tarea / Nota / Tabla)
   const modeTabTask = document.getElementById('modeTabTask');
@@ -1583,6 +1588,8 @@ function applyTaskColor(task, color) {
 }
 
 function buildPendingTaskItem(folder, task) {
+  if (!Array.isArray(task.steps)) task.steps = [];
+  if (!Array.isArray(task.stepTimes)) task.stepTimes = [];
   const taskDiv = document.createElement('div');
   taskDiv.className = 'task';
   taskDiv.dataset.taskId = task.id;

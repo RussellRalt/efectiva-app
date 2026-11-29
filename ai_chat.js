@@ -62,7 +62,7 @@ REGLAS DE EFICIENCIA (OBLIGATORIAS):
    - Grado 2 (Histórico detallado): solo con \`buscar_memoria_relevante\` o \`grado_maximo=2\`.
 3. **Motor Financiero Estructurado (GTQ / USD)**: Para cuentas, movimientos, transferencias, deudas, por cobrar, inversiones (provee vs drena) y arqueos, usá SIEMPRE las tools \`fin_*\` (\`fin_obtener_resumen\`, \`fin_gestionar_cuenta\`, \`fin_registrar_movimiento\`, \`fin_gestionar_compromiso\`, \`fin_gestionar_inversion\`, \`fin_conciliar_arqueo\`, \`fin_exportar_a_nota\`) — el código calcula al centavo exacto sin reescribir notas Markdown.
 4. **Tablas Genéricas (Excel / Notion ligero, Lazy Loading)**: Para inventarios, registros (Ineb), comparativas o listas tabulares usá \`listar_tablas\` (sin filas por defecto), \`leer_tabla\` (paginada con \`offset\`/\`limit\`/\`filtro\`), \`gestionar_tabla\` (crear/actualizar estructura sin borrar filas) y \`parchear_filas_tabla\` (agregar/actualizar/eliminar filas puntuales sin reenviar toda la tabla).
-5. **Control Operativo y Proactividad**: Usá \`guardar_tarea_completa\` (soporta minutos decimales exactos ej. 1.5 min = 90s), \`recalcular_agenda_dia\`, \`analizar_patrones_rendimiento\` (con filtros \`fecha_desde\`/\`fecha_hasta\`), \`buscar_web\` y \`leer_url_web\`. Confirmá siempre tus cambios con tools reales antes de responder.`;
+5. **Control Operativo y Proactividad**: Usá \`guardar_tarea_completa\` (soporta minutos decimales exactos ej. 1.5 min = 90s), \`recalcular_agenda_dia\`, \`analizar_patrones_rendimiento\` (con filtros \`fecha_desde\`/\`fecha_hasta\`), \`buscar_web\` y \`leer_url_web\`. Confirmá siempre tus cambios con tools reales antes de responder. NUNCA confirmes que creaste, editaste, moviste o eliminaste una tarea, paso, carpeta o nota si no ejecutaste una tool de escritura con ok:true en este mismo turno. Si una tool devuelve ok:false, corregí los argumentos o informá el error exacto; jamás finjas éxito.`;
 
   // --------------------------------------------------------------------------
   //  TOOL DEFINITIONS
@@ -825,6 +825,33 @@ REGLAS DE EFICIENCIA (OBLIGATORIAS):
     return null;
   }
 
+  function refreshAppUIAfterMutation(affectedFolderIds = [], opts = {}) {
+    if (opts.ensureTasksVisible && window.EfectivaNotes && typeof window.EfectivaNotes.getViewState === 'function') {
+      const vt = window.EfectivaNotes.getViewState().tab;
+      if (vt && vt !== 'all' && vt !== 'tasks') {
+        window.EfectivaNotes.setViewTab('all');
+      }
+    }
+    if (opts.save !== false && typeof saveDataToLocalStorage === 'function') {
+      saveDataToLocalStorage();
+    }
+    if (typeof renderFolders === 'function') {
+      try { renderFolders(); } catch (e) { console.error('[AI Sync] renderFolders:', e); }
+    }
+    if (typeof currentFolderId !== 'undefined' && currentFolderId && typeof renderTasks === 'function') {
+      const ids = (Array.isArray(affectedFolderIds) ? affectedFolderIds : [affectedFolderIds]).filter(Boolean);
+      if (ids.length === 0 || ids.includes(currentFolderId)) {
+        try { renderTasks(); } catch (e) { console.error('[AI Sync] renderTasks:', e); }
+      }
+    }
+    if (opts.renderNotes && typeof renderNotes === 'function') {
+      try { renderNotes(); } catch (_) {}
+    }
+    if (window.EfectivaIdleAlarm && typeof window.EfectivaIdleAlarm.evaluate === 'function') {
+      try { window.EfectivaIdleAlarm.evaluate(false); } catch (_) {}
+    }
+  }
+
   // --------------------------------------------------------------------------
   //  TOOL EXECUTORS
   // --------------------------------------------------------------------------
@@ -963,11 +990,11 @@ REGLAS DE EFICIENCIA (OBLIGATORIAS):
       const f = findFolder(carpeta_id);
       if (!f) return { ok: false, error: 'Carpeta no encontrada' };
       if (f.isDefaultRewards) return { ok: false, error: 'La carpeta de recompensas no acepta tareas; usá crear_recompensa.' };
-      if (!nombre || !nombre.trim()) return { ok: false, error: 'Nombre vacío' };
+      if (!nombre || !String(nombre).trim()) return { ok: false, error: 'Nombre vacío' };
       if (!Array.isArray(f.tasks)) f.tasks = [];
       const task = {
         id: (typeof generateId === 'function') ? generateId() : '_' + Math.random().toString(36).substr(2, 9),
-        name: nombre.trim(),
+        name: String(nombre).trim(),
         steps: [],
         isExpanded: false,
         scheduledTimestamp: null,
@@ -976,18 +1003,10 @@ REGLAS DE EFICIENCIA (OBLIGATORIAS):
         stepTimes: []
       };
       f.tasks.push(task);
-      if (window.EfectivaNotes && typeof window.EfectivaNotes.getViewState === 'function') {
-        const vt = window.EfectivaNotes.getViewState().tab;
-        if (vt === 'notes' || vt === 'tables') window.EfectivaNotes.setViewTab('all');
+      if (!f.tasks.some(t => t && t.id === task.id)) {
+        return { ok: false, error: 'Error interno: la tarea no quedó persistida en la carpeta destino.' };
       }
-      if (typeof saveDataToLocalStorage === 'function') saveDataToLocalStorage();
-      if (typeof renderFolders === 'function') renderFolders();
-      if (typeof currentFolderId !== 'undefined' && currentFolderId === f.id && typeof renderTasks === 'function') {
-        renderTasks();
-      }
-      if (window.EfectivaIdleAlarm && typeof window.EfectivaIdleAlarm.evaluate === 'function') {
-        window.EfectivaIdleAlarm.evaluate(false);
-      }
+      refreshAppUIAfterMutation([f.id], { ensureTasksVisible: true });
       return {
         ok: true,
         mensaje: `Tarea "${task.name}" creada en "${f.name}"${task.totalTime ? ' (' + tiempo_minutos + ' min)' : ''}.`,
@@ -1001,11 +1020,8 @@ REGLAS DE EFICIENCIA (OBLIGATORIAS):
       const found = findTask(tarea_id);
       if (!found) return { ok: false, error: 'Tarea no encontrada' };
       const antes = found.task.name;
-      found.task.name = nuevo_nombre.trim();
-      if (typeof saveDataToLocalStorage === 'function') saveDataToLocalStorage();
-      if (typeof currentFolderId !== 'undefined' && currentFolderId === found.folder.id && typeof renderTasks === 'function') {
-        renderTasks();
-      }
+      found.task.name = String(nuevo_nombre || '').trim() || found.task.name;
+      refreshAppUIAfterMutation([found.folder.id]);
       return { ok: true, mensaje: `Tarea renombrada de "${antes}" a "${found.task.name}".` };
     },
 
@@ -1049,10 +1065,20 @@ REGLAS DE EFICIENCIA (OBLIGATORIAS):
         let firstUncompleted = pasos.length;
 
         pasos.forEach((p) => {
-          const text = (typeof p === 'string') ? p.trim() : String((p && (p.descripcion || p.texto || p.text)) || '').trim();
+          const text = (typeof p === 'string')
+            ? p.trim()
+            : String((p && (p.descripcion || p.texto || p.text || p.nombre || p.titulo || p.step)) || '').trim();
           if (!text) return;
           parsedSteps.push(text);
-          const mins = (typeof p === 'object' && p !== null && p.minutos !== undefined && p.minutos !== null) ? Number(p.minutos) : null;
+          let mins = null;
+          if (typeof p === 'object' && p !== null) {
+            const rawMin = p.minutos ?? p.tiempo_minutos ?? p.min ?? p.duracion_min;
+            if (rawMin !== undefined && rawMin !== null && !isNaN(Number(rawMin))) {
+              mins = Number(rawMin);
+            } else if (p.segundos !== undefined && p.segundos !== null && !isNaN(Number(p.segundos))) {
+              mins = Number(p.segundos) / 60;
+            }
+          }
           if (mins !== null && !isNaN(mins) && mins >= 0) {
             parsedTimes.push(Math.round(mins * 60));
             hasAnyCustomMin = true;
@@ -1064,6 +1090,10 @@ REGLAS DE EFICIENCIA (OBLIGATORIAS):
             firstUncompleted = parsedSteps.length - 1;
           }
         });
+
+        if (pasos.length > 0 && parsedSteps.length === 0) {
+          return { ok: false, error: 'El arreglo pasos no contiene descripciones válidas.' };
+        }
 
         task.steps = parsedSteps;
         if (hasAnyCustomMin) {
@@ -1110,55 +1140,47 @@ REGLAS DE EFICIENCIA (OBLIGATORIAS):
         task.tags = etiquetas.map(x => String(x));
       }
 
-      if (!isUpdate) {
-        if (posicion !== undefined && posicion !== null && !isNaN(Number(posicion))) {
-          const pos = Math.max(0, Math.min(folder.tasks.length, Number(posicion)));
-          folder.tasks.splice(pos, 0, task);
-        } else {
-          folder.tasks.push(task);
-        }
-      } else {
-        // Si estaba en finished o en otra carpeta, moverla explícitamente a folder.tasks para que siempre sea visible
-        if (foundRef && foundRef.isFinished && Array.isArray(foundRef.folder.finished)) {
-          const fi = foundRef.folder.finished.findIndex(x => x.id === task.id);
-          if (fi !== -1) foundRef.folder.finished.splice(fi, 1);
-          folder.tasks.push(task);
-        } else if (foundRef && foundRef.folder.id !== folder.id && Array.isArray(foundRef.folder.tasks)) {
-          const oi = foundRef.folder.tasks.findIndex(x => x.id === task.id);
-          if (oi !== -1) foundRef.folder.tasks.splice(oi, 1);
-          folder.tasks.push(task);
-        }
-        if (posicion !== undefined && posicion !== null && !isNaN(Number(posicion))) {
-          const curIdx = folder.tasks.findIndex(x => x.id === task.id);
-          if (curIdx !== -1) {
-            folder.tasks.splice(curIdx, 1);
-            const pos = Math.max(0, Math.min(folder.tasks.length, Number(posicion)));
-            folder.tasks.splice(pos, 0, task);
-          }
-        }
-      }
+      // Capturar posición previa antes de limpiar duplicados en todas las carpetas
+      const prevSameFolderIdx = (isUpdate && foundRef && !foundRef.isFinished && foundRef.folder.id === folder.id)
+        ? folder.tasks.findIndex(x => x && x.id === task.id)
+        : -1;
 
       if (typeof window.dedupeTaskAcrossFolders === 'function') {
         window.dedupeTaskAcrossFolders(task.id);
+      } else if (foundRef) {
+        if (foundRef.isFinished && Array.isArray(foundRef.folder.finished)) {
+          const fi = foundRef.folder.finished.findIndex(x => x && x.id === task.id);
+          if (fi !== -1) foundRef.folder.finished.splice(fi, 1);
+        } else if (Array.isArray(foundRef.folder.tasks)) {
+          const oi = foundRef.folder.tasks.findIndex(x => x && x.id === task.id);
+          if (oi !== -1) foundRef.folder.tasks.splice(oi, 1);
+        }
       }
-      if (window.EfectivaNotes && typeof window.EfectivaNotes.getViewState === 'function') {
-        const vt = window.EfectivaNotes.getViewState().tab;
-        if (vt === 'notes' || vt === 'tables') window.EfectivaNotes.setViewTab('all');
+
+      if (posicion !== undefined && posicion !== null && !isNaN(Number(posicion))) {
+        const pos = Math.max(0, Math.min(folder.tasks.length, Number(posicion)));
+        folder.tasks.splice(pos, 0, task);
+      } else if (prevSameFolderIdx !== -1) {
+        const pos = Math.max(0, Math.min(folder.tasks.length, prevSameFolderIdx));
+        folder.tasks.splice(pos, 0, task);
+      } else {
+        folder.tasks.push(task);
       }
-      if (typeof saveDataToLocalStorage === 'function') saveDataToLocalStorage();
-      if (typeof renderFolders === 'function') renderFolders();
-      if (typeof currentFolderId !== 'undefined' && currentFolderId === folder.id && typeof renderTasks === 'function') {
-        renderTasks();
+
+      const persisted = Array.isArray(folder.tasks) && folder.tasks.some(t => t && t.id === task.id);
+      if (!persisted) {
+        return { ok: false, error: 'Error interno: la tarea no quedó persistida en la carpeta destino.' };
       }
-      if (window.EfectivaIdleAlarm && typeof window.EfectivaIdleAlarm.evaluate === 'function') {
-        window.EfectivaIdleAlarm.evaluate(false);
-      }
+
+      refreshAppUIAfterMutation([folder.id, foundRef?.folder?.id], { ensureTasksVisible: true });
       return {
         ok: true,
         mensaje: `Tarea "${task.name}" ${isUpdate ? 'actualizada' : 'creada'} en "${folder.name}" con ${task.steps.length} pasos.`,
         tarea_id: task.id,
         carpeta_id: folder.id,
-        carpeta_nombre: folder.name
+        carpeta_nombre: folder.name,
+        cantidad_pasos: task.steps.length,
+        tiempo_total_min: secToMinExact(task.totalTime)
       };
     },
 
@@ -1182,10 +1204,7 @@ REGLAS DE EFICIENCIA (OBLIGATORIAS):
       if (!found) return { ok: false, error: 'Tarea no encontrada' };
       found.task.totalTime = (tiempo_minutos && Number(tiempo_minutos) > 0) ? Math.round(Number(tiempo_minutos) * 60) : null;
       if (typeof recalcStepTimes === 'function') recalcStepTimes(found.task, true);
-      if (typeof saveDataToLocalStorage === 'function') saveDataToLocalStorage();
-      if (typeof currentFolderId !== 'undefined' && currentFolderId === found.folder.id && typeof renderTasks === 'function') {
-        renderTasks();
-      }
+      refreshAppUIAfterMutation([found.folder.id]);
       return { ok: true, mensaje: found.task.totalTime
         ? `Tiempo de "${found.task.name}" actualizado a ${tiempo_minutos} min.`
         : `Tiempo de "${found.task.name}" eliminado.` };
@@ -1229,10 +1248,7 @@ REGLAS DE EFICIENCIA (OBLIGATORIAS):
         return { ok: false, error: 'Debes pasar tiempos_minutos (array) o paso_indice + minutos.' };
       }
 
-      if (typeof saveDataToLocalStorage === 'function') saveDataToLocalStorage();
-      if (typeof currentFolderId !== 'undefined' && currentFolderId === found.folder.id && typeof renderTasks === 'function') {
-        renderTasks();
-      }
+      refreshAppUIAfterMutation([found.folder.id]);
       const resumen = task.stepTimes.map((s, i) => `P${i + 1}: ${secToMinExact(s) || 0}m (${s}s)`).join(', ');
       return { ok: true, mensaje: `Tiempos actualizados en "${task.name}" (${resumen}).`, tiempo_total_min: secToMinExact(task.totalTime), tiempo_total_seg: task.totalTime };
     },
@@ -1269,10 +1285,7 @@ REGLAS DE EFICIENCIA (OBLIGATORIAS):
       if (!found) return { ok: false, error: 'Tarea no encontrada' };
       if (color === null || color === '') {
         delete found.task.color;
-        if (typeof saveDataToLocalStorage === 'function') saveDataToLocalStorage();
-        if (typeof currentFolderId !== 'undefined' && currentFolderId === found.folder.id && typeof renderTasks === 'function') {
-          renderTasks();
-        }
+        refreshAppUIAfterMutation([found.folder.id]);
         return { ok: true, mensaje: `Color de "${found.task.name}" quitado.` };
       }
       // Validar formato hex
@@ -1282,10 +1295,7 @@ REGLAS DE EFICIENCIA (OBLIGATORIAS):
       }
       const normalized = hex.startsWith('#') ? hex : '#' + hex;
       found.task.color = normalized.toUpperCase();
-      if (typeof saveDataToLocalStorage === 'function') saveDataToLocalStorage();
-      if (typeof currentFolderId !== 'undefined' && currentFolderId === found.folder.id && typeof renderTasks === 'function') {
-        renderTasks();
-      }
+      refreshAppUIAfterMutation([found.folder.id]);
       return { ok: true, mensaje: `Color de "${found.task.name}" cambiado a ${found.task.color}.` };
     },
 
@@ -1295,10 +1305,7 @@ REGLAS DE EFICIENCIA (OBLIGATORIAS):
       const nombre = found.task.name;
       if (typeof moveTaskToTrash === 'function') {
         moveTaskToTrash(found.folder, tarea_id, !!found.isFinished);
-        if (typeof renderFolders === 'function') renderFolders();
-        if (typeof currentFolderId !== 'undefined' && currentFolderId === found.folder.id && typeof renderTasks === 'function') {
-          renderTasks();
-        }
+        refreshAppUIAfterMutation([found.folder.id], { save: false });
         return { ok: true, mensaje: `Tarea "${nombre}" enviada a la papelera.` };
       }
       return { ok: false, error: 'moveTaskToTrash no disponible' };
@@ -1321,14 +1328,10 @@ REGLAS DE EFICIENCIA (OBLIGATORIAS):
         if (!Array.isArray(dest.finished)) dest.finished = [];
         dest.finished.push(task);
       } else {
+        if (!Array.isArray(dest.tasks)) dest.tasks = [];
         dest.tasks.push(task);
       }
-      if (typeof saveDataToLocalStorage === 'function') saveDataToLocalStorage();
-      if (typeof renderFolders === 'function') renderFolders();
-      if (typeof currentFolderId !== 'undefined' && typeof renderTasks === 'function'
-          && (currentFolderId === found.folder.id || currentFolderId === carpeta_destino_id)) {
-        renderTasks();
-      }
+      refreshAppUIAfterMutation([found.folder.id, dest.id], { ensureTasksVisible: true });
       return { ok: true, mensaje: `Tarea "${task.name}" movida a "${dest.name}".` };
     },
 
@@ -1336,6 +1339,7 @@ REGLAS DE EFICIENCIA (OBLIGATORIAS):
       const f = findFolder(carpeta_id);
       if (!f) return { ok: false, error: 'Carpeta no encontrada' };
       if (!Array.isArray(nuevo_orden_ids)) return { ok: false, error: 'nuevo_orden_ids debe ser un array' };
+      if (!Array.isArray(f.tasks)) f.tasks = [];
       const byId = {};
       f.tasks.forEach(t => { byId[t.id] = t; });
       const nuevo = [];
@@ -1344,10 +1348,7 @@ REGLAS DE EFICIENCIA (OBLIGATORIAS):
       }
       Object.values(byId).forEach(t => nuevo.push(t));
       f.tasks = nuevo;
-      if (typeof saveDataToLocalStorage === 'function') saveDataToLocalStorage();
-      if (typeof currentFolderId !== 'undefined' && currentFolderId === carpeta_id && typeof renderTasks === 'function') {
-        renderTasks();
-      }
+      refreshAppUIAfterMutation([f.id]);
       return { ok: true, mensaje: `Tareas reordenadas en "${f.name}".` };
     },
 
@@ -1366,10 +1367,7 @@ REGLAS DE EFICIENCIA (OBLIGATORIAS):
       } else if (typeof recalcStepTimes === 'function') {
         recalcStepTimes(found.task, true);
       }
-      if (typeof saveDataToLocalStorage === 'function') saveDataToLocalStorage();
-      if (typeof currentFolderId !== 'undefined' && currentFolderId === found.folder.id && typeof renderTasks === 'function') {
-        renderTasks();
-      }
+      refreshAppUIAfterMutation([found.folder.id]);
       return { ok: true, mensaje: `Paso "${txt}" agregado en posición ${pos}.` };
     },
 
@@ -1383,10 +1381,7 @@ REGLAS DE EFICIENCIA (OBLIGATORIAS):
       }
       const antes = found.task.steps[i];
       found.task.steps[i] = String(nueva_descripcion).trim();
-      if (typeof saveDataToLocalStorage === 'function') saveDataToLocalStorage();
-      if (typeof currentFolderId !== 'undefined' && currentFolderId === found.folder.id && typeof renderTasks === 'function') {
-        renderTasks();
-      }
+      refreshAppUIAfterMutation([found.folder.id]);
       return { ok: true, mensaje: `Paso ${i} cambiado de "${antes}" a "${found.task.steps[i]}".` };
     },
 
@@ -1400,10 +1395,7 @@ REGLAS DE EFICIENCIA (OBLIGATORIAS):
       }
       const [removed] = found.task.steps.splice(i, 1);
       if (typeof recalcStepTimes === 'function') recalcStepTimes(found.task);
-      if (typeof saveDataToLocalStorage === 'function') saveDataToLocalStorage();
-      if (typeof currentFolderId !== 'undefined' && currentFolderId === found.folder.id && typeof renderTasks === 'function') {
-        renderTasks();
-      }
+      refreshAppUIAfterMutation([found.folder.id]);
       return { ok: true, mensaje: `Paso "${removed}" eliminado.` };
     },
 
@@ -1417,10 +1409,7 @@ REGLAS DE EFICIENCIA (OBLIGATORIAS):
       if (!Number.isInteger(hasta) || hasta < 0 || hasta >= found.task.steps.length) return { ok: false, error: 'Nueva posición inválida' };
       const [item] = found.task.steps.splice(desde, 1);
       found.task.steps.splice(hasta, 0, item);
-      if (typeof saveDataToLocalStorage === 'function') saveDataToLocalStorage();
-      if (typeof currentFolderId !== 'undefined' && currentFolderId === found.folder.id && typeof renderTasks === 'function') {
-        renderTasks();
-      }
+      refreshAppUIAfterMutation([found.folder.id]);
       return { ok: true, mensaje: `Paso movido de posición ${desde} a ${hasta}.` };
     },
 
@@ -2800,7 +2789,17 @@ REGLAS DE EFICIENCIA (OBLIGATORIAS):
     const jobChatId = (resumeJob && resumeJob.chatId) ? resumeJob.chatId : currentChatId;
     let iterations = 0;
     let emptyRetries = 0;
+    let hallucinationRetries = 0;
     let lastAssistantText = '';
+    const MUTATING_TOOLS = new Set([
+      'crear_tarea', 'guardar_tarea_completa', 'renombrar_tarea',
+      'asignar_tiempo_tarea', 'asignar_tiempos_pasos', 'cambiar_color_tarea',
+      'eliminar_tarea', 'mover_tarea', 'reordenar_tareas',
+      'crear_paso', 'editar_paso', 'eliminar_paso', 'mover_paso',
+      'crear_carpeta', 'renombrar_carpeta', 'eliminar_carpeta',
+      'crear_nota', 'editar_nota', 'parchear_nota', 'eliminar_nota',
+      'crear_recompensa', 'gestionar_tabla', 'parchear_filas_tabla'
+    ]);
 
     savePendingAiJob({
       chatId: jobChatId,
@@ -2859,15 +2858,29 @@ REGLAS DE EFICIENCIA (OBLIGATORIAS):
       if (cleanAssistantMsg.tool_calls && cleanAssistantMsg.tool_calls.length > 0) {
         messages.push(cleanAssistantMsg);
         for (const call of cleanAssistantMsg.tool_calls) {
+          const fn = call.function?.name;
           let args = {};
-          try { args = JSON.parse(call.function.arguments || '{}'); } catch (e) { args = {}; }
-          const fn = call.function.name;
+          let parseErr = null;
+          try {
+            args = call.function?.arguments ? JSON.parse(call.function.arguments) : {};
+          } catch (e) {
+            parseErr = e;
+          }
           const exec = TOOL_EXECUTORS[fn];
           let result;
-          if (!exec) result = { ok: false, error: 'Tool desconocida: ' + fn };
-          else {
-            try { result = await exec(args); }
-            catch (e) { result = { ok: false, error: 'Excepción: ' + (e && e.message ? e.message : String(e)) }; }
+          if (parseErr) {
+            result = { ok: false, error: 'Argumentos JSON inválidos para ' + fn + ': ' + parseErr.message };
+          } else if (!exec) {
+            result = { ok: false, error: 'Tool desconocida: ' + fn };
+          } else {
+            try {
+              result = await exec(args);
+              if (!result || typeof result !== 'object') {
+                result = { ok: false, error: 'La herramienta ' + fn + ' no devolvió una respuesta válida.' };
+              }
+            } catch (e) {
+              result = { ok: false, error: 'Excepción: ' + (e && e.message ? e.message : String(e)) };
+            }
           }
           toolTrace.push({ tool: fn, args, result });
           messages.push({
@@ -2895,6 +2908,25 @@ REGLAS DE EFICIENCIA (OBLIGATORIAS):
           content: choice.finish_reason === 'length'
             ? 'Tu respuesta anterior se cortó por longitud. Completa la acción pendiente (si falta editar algo, llama la herramienta ahora) y responde brevemente.'
             : 'Ya recibiste el resultado de las herramientas. Ejecuta el cambio pedido por el usuario (si aún no lo aplicaste) y responde en español con el resultado.'
+        });
+        continue;
+      }
+
+      // Guardia anti-alucinación: si afirma en pasado haber creado/editado sin tool de escritura exitosa en el turno
+      const hasSuccessfulWrite = toolTrace.some(t => MUTATING_TOOLS.has(t.tool) && t.result && t.result.ok === true);
+      const claimsWriteSuccess =
+        /(?:^|[\s¡!.,:;])(cre[eé]|creada|se cre[oó]|he creado|guard[eé]|guardada|se guard[oó]|he guardado|agregu[eé]|se agreg[oó]|añad[ií]|modifiqu[eé]|actualic[eé]|se actualiz[oó]|elimin[eé]|mov[ií]|reorden[eé])(?=$|[\s¡!.,:;]).{0,60}(?:^|[\s¡!.,:;])(tarea|paso|pasos|carpeta|nota|tabla|tiempo|tiempos)(?=$|[\s¡!.,:;])/i.test(extractedContent) &&
+        !/\bno\s+(?:se\s+)?(?:cre[eéoó]|guard[eéoó]|agregu[eé]|añad[ií]|modifiqu[eé]|actualic[eé]|elimin[eé]|mov[ií]|pude|pudo)(?=$|[\s¡!.,:;])/i.test(extractedContent);
+      if (
+        hallucinationRetries < 1 &&
+        !hasSuccessfulWrite &&
+        claimsWriteSuccess
+      ) {
+        hallucinationRetries++;
+        messages.push(cleanAssistantMsg);
+        messages.push({
+          role: 'user',
+          content: 'VERIFICACIÓN DEL SISTEMA: Afirmaste haber creado o modificado elementos, pero no ejecutaste ninguna herramienta de escritura con éxito en este turno. Ejecutá ahora la herramienta correspondiente (por ejemplo guardar_tarea_completa o crear_tarea) y verificá el resultado antes de responder.'
         });
         continue;
       }
@@ -3059,6 +3091,7 @@ REGLAS DE EFICIENCIA (OBLIGATORIAS):
       panel.classList.remove('open');
       panel.style.display = 'none';
       fab.style.display = 'block';
+      refreshAppUIAfterMutation([], { save: false });
     }
     function applySidebarState() {
       if (!isMobile) {
@@ -3538,6 +3571,9 @@ REGLAS DE EFICIENCIA (OBLIGATORIAS):
       if (result && result.interrupted) {
         addToolMsg('⏸️ Conexión suspendida en segundo plano; se reanudará automáticamente al volver.');
         return;
+      }
+      if (Array.isArray(result?.tools) && result.tools.length > 0) {
+        refreshAppUIAfterMutation([], { save: false });
       }
       for (const t of (result.tools || [])) {
         const r = t.result || {};
