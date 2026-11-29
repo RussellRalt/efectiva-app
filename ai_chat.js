@@ -806,7 +806,14 @@ REGLAS DE EFICIENCIA (OBLIGATORIAS):
       carpetas: (typeof folders !== 'undefined') ? folders.map(f => serializeFolderForAI(f, incluirCompletadas, incluirPasos)) : []
     };
   }
-  function findFolder(id) { return (typeof folders !== 'undefined') ? folders.find(f => f.id === id) : null; }
+  function findFolder(idOrName) {
+    if (typeof folders === 'undefined' || !Array.isArray(folders) || !idOrName) return null;
+    const raw = String(idOrName).trim();
+    const byId = folders.find(f => f.id === raw);
+    if (byId) return byId;
+    const lower = raw.toLowerCase();
+    return folders.find(f => String(f.name || '').trim().toLowerCase() === lower) || null;
+  }
   function findTask(id) {
     if (typeof folders === 'undefined') return null;
     for (const f of folders) {
@@ -957,6 +964,7 @@ REGLAS DE EFICIENCIA (OBLIGATORIAS):
       if (!f) return { ok: false, error: 'Carpeta no encontrada' };
       if (f.isDefaultRewards) return { ok: false, error: 'La carpeta de recompensas no acepta tareas; usá crear_recompensa.' };
       if (!nombre || !nombre.trim()) return { ok: false, error: 'Nombre vacío' };
+      if (!Array.isArray(f.tasks)) f.tasks = [];
       const task = {
         id: (typeof generateId === 'function') ? generateId() : '_' + Math.random().toString(36).substr(2, 9),
         name: nombre.trim(),
@@ -968,13 +976,25 @@ REGLAS DE EFICIENCIA (OBLIGATORIAS):
         stepTimes: []
       };
       f.tasks.push(task);
-      if (typeof saveDataToLocalStorage === 'function') saveDataToLocalStorage();
-      if (typeof currentFolderId !== 'undefined' && currentFolderId === carpeta_id && typeof renderTasks === 'function') {
-        renderTasks();
-      } else if (typeof renderFolders === 'function') {
-        renderFolders();
+      if (window.EfectivaNotes && typeof window.EfectivaNotes.getViewState === 'function') {
+        const vt = window.EfectivaNotes.getViewState().tab;
+        if (vt === 'notes' || vt === 'tables') window.EfectivaNotes.setViewTab('all');
       }
-      return { ok: true, mensaje: `Tarea "${task.name}" creada${task.totalTime ? ' (' + tiempo_minutos + ' min)' : ''}.`, tarea_id: task.id };
+      if (typeof saveDataToLocalStorage === 'function') saveDataToLocalStorage();
+      if (typeof renderFolders === 'function') renderFolders();
+      if (typeof currentFolderId !== 'undefined' && currentFolderId === f.id && typeof renderTasks === 'function') {
+        renderTasks();
+      }
+      if (window.EfectivaIdleAlarm && typeof window.EfectivaIdleAlarm.evaluate === 'function') {
+        window.EfectivaIdleAlarm.evaluate(false);
+      }
+      return {
+        ok: true,
+        mensaje: `Tarea "${task.name}" creada en "${f.name}"${task.totalTime ? ' (' + tiempo_minutos + ' min)' : ''}.`,
+        tarea_id: task.id,
+        carpeta_id: f.id,
+        carpeta_nombre: f.name
+      };
     },
 
     renombrar_tarea({ tarea_id, nuevo_nombre }) {
@@ -995,11 +1015,15 @@ REGLAS DE EFICIENCIA (OBLIGATORIAS):
       if (folder.isDefaultRewards) return { ok: false, error: 'No se pueden crear tareas normales en la carpeta de recompensas.' };
       if (!nombre || !String(nombre).trim()) return { ok: false, error: 'Nombre de tarea vacío' };
 
+      if (!Array.isArray(folder.tasks)) folder.tasks = [];
+
       let task = null;
       let isUpdate = false;
+      let foundRef = null;
       if (tarea_id) {
         const found = findTask(tarea_id);
         if (!found) return { ok: false, error: 'Tarea a actualizar no encontrada' };
+        foundRef = found;
         task = found.task;
         isUpdate = true;
       } else {
@@ -1093,24 +1117,48 @@ REGLAS DE EFICIENCIA (OBLIGATORIAS):
         } else {
           folder.tasks.push(task);
         }
-      } else if (posicion !== undefined && posicion !== null && !isNaN(Number(posicion))) {
-        const curIdx = folder.tasks.findIndex(x => x.id === task.id);
-        if (curIdx !== -1) {
-          folder.tasks.splice(curIdx, 1);
-          const pos = Math.max(0, Math.min(folder.tasks.length, Number(posicion)));
-          folder.tasks.splice(pos, 0, task);
+      } else {
+        // Si estaba en finished o en otra carpeta, moverla explícitamente a folder.tasks para que siempre sea visible
+        if (foundRef && foundRef.isFinished && Array.isArray(foundRef.folder.finished)) {
+          const fi = foundRef.folder.finished.findIndex(x => x.id === task.id);
+          if (fi !== -1) foundRef.folder.finished.splice(fi, 1);
+          folder.tasks.push(task);
+        } else if (foundRef && foundRef.folder.id !== folder.id && Array.isArray(foundRef.folder.tasks)) {
+          const oi = foundRef.folder.tasks.findIndex(x => x.id === task.id);
+          if (oi !== -1) foundRef.folder.tasks.splice(oi, 1);
+          folder.tasks.push(task);
+        }
+        if (posicion !== undefined && posicion !== null && !isNaN(Number(posicion))) {
+          const curIdx = folder.tasks.findIndex(x => x.id === task.id);
+          if (curIdx !== -1) {
+            folder.tasks.splice(curIdx, 1);
+            const pos = Math.max(0, Math.min(folder.tasks.length, Number(posicion)));
+            folder.tasks.splice(pos, 0, task);
+          }
         }
       }
 
+      if (typeof window.dedupeTaskAcrossFolders === 'function') {
+        window.dedupeTaskAcrossFolders(task.id);
+      }
+      if (window.EfectivaNotes && typeof window.EfectivaNotes.getViewState === 'function') {
+        const vt = window.EfectivaNotes.getViewState().tab;
+        if (vt === 'notes' || vt === 'tables') window.EfectivaNotes.setViewTab('all');
+      }
       if (typeof saveDataToLocalStorage === 'function') saveDataToLocalStorage();
       if (typeof renderFolders === 'function') renderFolders();
       if (typeof currentFolderId !== 'undefined' && currentFolderId === folder.id && typeof renderTasks === 'function') {
         renderTasks();
       }
+      if (window.EfectivaIdleAlarm && typeof window.EfectivaIdleAlarm.evaluate === 'function') {
+        window.EfectivaIdleAlarm.evaluate(false);
+      }
       return {
         ok: true,
-        mensaje: `Tarea "${task.name}" ${isUpdate ? 'actualizada' : 'creada'} atómicamente con ${task.steps.length} pasos.`,
-        tarea_id: task.id
+        mensaje: `Tarea "${task.name}" ${isUpdate ? 'actualizada' : 'creada'} en "${folder.name}" con ${task.steps.length} pasos.`,
+        tarea_id: task.id,
+        carpeta_id: folder.id,
+        carpeta_nombre: folder.name
       };
     },
 

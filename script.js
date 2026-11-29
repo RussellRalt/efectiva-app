@@ -2129,7 +2129,7 @@ function updateAppVersionBadge() {
   try {
     const el = document.getElementById('appVersionBadge');
     if (!el) return;
-    el.textContent = 'v45 · 🔊';
+    el.textContent = 'v46 · 🔊';
     el.title = 'Efectiva v34 — PiP blindado, Memoria por Nodos y Motor Financiero';
   } catch (_) {}
 }
@@ -4123,6 +4123,43 @@ function stopNativePlayNotification() {
     }
   } catch (_) {}
 }
+
+// Receptor de acciones ejecutadas desde la pantalla bloqueada o botones de notificación Android (v46)
+window.__efectivaNativePlayAction = function (action, extraMin) {
+  try {
+    if (!presentationOpen || !currentPresentationTask) return;
+    const box = document.getElementById('delayJustifyBox');
+    const banner = document.getElementById('delayTimeUpBanner');
+    if (box) box.style.display = 'none';
+    if (banner) banner.style.display = 'none';
+
+    if (action === 'next') {
+      stopStepOvertimeAlarm();
+      nextStep(true);
+    } else if (action === 'extend') {
+      const mins = Math.max(1, Number(extraMin) || 5);
+      logStepDelay(currentPresentationTask, currentStepIndex, 'Extensión desde pantalla bloqueada', mins, 0);
+    }
+  } catch (_) {}
+};
+
+function consumePendingNativePlayAction() {
+  try {
+    const bridge = window.EfectivaPlayBridge;
+    if (!bridge || typeof bridge.consumePendingAction !== 'function') return;
+    const raw = bridge.consumePendingAction();
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (parsed && parsed.action) {
+      window.__efectivaNativePlayAction(parsed.action, parsed.extraMin || 0);
+    }
+  } catch (_) {}
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) setTimeout(consumePendingNativePlayAction, 200);
+});
+setTimeout(consumePendingNativePlayAction, 1200);
 
 async function scheduleNativeStepAlarm(secondsFromNow, stepText) {
   if (window.EfectivaPlayBridge) {

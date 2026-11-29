@@ -79,4 +79,28 @@ public class EfectivaPlayBridge {
             context.startService(stopAlarm);
         } catch (Exception ignored) {}
     }
+
+    @JavascriptInterface
+    public String consumePendingAction() {
+        try {
+            android.content.SharedPreferences prefs = context.getSharedPreferences(
+                    EfectivaStepAlarmReceiver.PREFS_NAME, Context.MODE_PRIVATE);
+            String action = prefs.getString(EfectivaStepAlarmReceiver.KEY_PENDING_ACTION, "");
+            if (action == null || action.isEmpty()) return "";
+            int extraMin = prefs.getInt(EfectivaStepAlarmReceiver.KEY_PENDING_EXTRA_MIN, 0);
+            long ts = prefs.getLong(EfectivaStepAlarmReceiver.KEY_PENDING_ACTION_TS, 0L);
+            prefs.edit()
+                    .remove(EfectivaStepAlarmReceiver.KEY_PENDING_ACTION)
+                    .remove(EfectivaStepAlarmReceiver.KEY_PENDING_EXTRA_MIN)
+                    .remove(EfectivaStepAlarmReceiver.KEY_PENDING_ACTION_TS)
+                    .apply();
+            org.json.JSONObject obj = new org.json.JSONObject();
+            obj.put("action", action);
+            obj.put("extraMin", extraMin);
+            obj.put("ts", ts);
+            return obj.toString();
+        } catch (Exception ignored) {
+            return "";
+        }
+    }
 }

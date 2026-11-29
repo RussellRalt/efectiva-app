@@ -9,6 +9,7 @@ public class MainActivity extends BridgeActivity {
     private EfectivaBgBridge bgBridge = null;
     private EfectivaIdleAlarmBridge idleAlarmBridge = null;
     private EfectivaPlayBridge playBridge = null;
+    private android.content.BroadcastReceiver playActionReceiver = null;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -16,6 +17,38 @@ public class MainActivity extends BridgeActivity {
         super.onCreate(savedInstanceState);
         if (getIntent() != null && getIntent().getBooleanExtra("fromLoudAlarm", false)) {
             stopLoudAlarmOnOpen();
+        }
+        registerPlayActionReceiver();
+    }
+
+    private void registerPlayActionReceiver() {
+        if (playActionReceiver != null) return;
+        playActionReceiver = new android.content.BroadcastReceiver() {
+            @Override
+            public void onReceive(android.content.Context ctx, android.content.Intent intent) {
+                if (intent == null) return;
+                String act = intent.getStringExtra("action");
+                int extraMin = intent.getIntExtra("extraMin", 0);
+                if (act == null || act.isEmpty()) return;
+                runOnUiThread(() -> {
+                    try {
+                        WebView wv = findViewById(com.getcapacitor.android.R.id.webview);
+                        if (wv != null) {
+                            String safeAct = act.replace("'", "");
+                            wv.evaluateJavascript(
+                                    "window.__efectivaNativePlayAction && window.__efectivaNativePlayAction('" + safeAct + "', " + extraMin + ");",
+                                    null
+                            );
+                        }
+                    } catch (Exception ignored) {}
+                });
+            }
+        };
+        android.content.IntentFilter filter = new android.content.IntentFilter(EfectivaLoudAlarmService.ACTION_BROADCAST_PLAY_ACTION);
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(playActionReceiver, filter, android.content.Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            registerReceiver(playActionReceiver, filter);
         }
     }
 
@@ -59,6 +92,10 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onDestroy() {
+        if (playActionReceiver != null) {
+            try { unregisterReceiver(playActionReceiver); } catch (Exception ignored) {}
+            playActionReceiver = null;
+        }
         if (nativeTtsBridge != null) {
             nativeTtsBridge.destroy();
             nativeTtsBridge = null;

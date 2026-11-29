@@ -107,16 +107,24 @@ public class EfectivaPlayForegroundService extends Service {
         stopIntent.setAction(ACTION_STOP);
         PendingIntent stopPi = PendingIntent.getService(this, 4111, stopIntent, piFlags);
 
+        Intent nextIntent = new Intent(this, EfectivaLoudAlarmService.class);
+        nextIntent.setAction(EfectivaLoudAlarmService.ACTION_STEP_NEXT);
+        PendingIntent nextPi = PendingIntent.getService(this, 4112, nextIntent, piFlags);
+
+        Intent add5Intent = new Intent(this, EfectivaLoudAlarmService.class);
+        add5Intent.setAction(EfectivaLoudAlarmService.ACTION_STEP_ADD_5M);
+        PendingIntent add5Pi = PendingIntent.getService(this, 4113, add5Intent, piFlags);
+
         String shortBody = stepText.length() > 120 ? stepText.substring(0, 117) + "..." : stepText;
         String title;
         long now = System.currentTimeMillis();
-        long chronometerWhen;
-        boolean countDown;
+        long chronometerWhen = now;
+        boolean countDown = false;
+        boolean useChronometer = true;
 
         if (isOverdue) {
-            title = "⏰ VENCIDO · " + taskName + " (Paso " + stepIndex + "/" + totalSteps + ")";
-            chronometerWhen = now - (Math.abs((long) seconds) * 1000L);
-            countDown = false;
+            title = "⏰ 00:00 · " + taskName + " (Paso " + stepIndex + "/" + totalSteps + ")";
+            useChronometer = false;
         } else if (hasCountdown && seconds > 0) {
             title = "▶ " + taskName + " · Paso " + stepIndex + "/" + totalSteps;
             chronometerWhen = now + ((long) seconds * 1000L);
@@ -137,15 +145,16 @@ public class EfectivaPlayForegroundService extends Service {
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setSilent(true)
-                .setShowWhen(true)
+                .setShowWhen(useChronometer)
                 .setWhen(chronometerWhen)
-                .setUsesChronometer(true)
+                .setUsesChronometer(useChronometer)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                 .setContentIntent(openPi)
-                .addAction(0, "▶ Abrir", openPi)
-                .addAction(0, "⏹ Detener", stopPi);
+                .addAction(0, "⏭ Siguiente", nextPi)
+                .addAction(0, "⏱ +5m", add5Pi)
+                .addAction(0, isOverdue ? "▶ Abrir" : "⏹ Detener", isOverdue ? openPi : stopPi);
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+        if (useChronometer && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             builder.setChronometerCountDown(countDown);
         }
 

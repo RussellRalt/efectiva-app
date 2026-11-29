@@ -37,13 +37,13 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug
           cp app/build/outputs/apk/debug/app-debug.apk ../efectiva-debug.apk
-          cp app/build/outputs/apk/debug/app-debug.apk ../efectiva-v43.apk
+          cp app/build/outputs/apk/debug/app-debug.apk ../efectiva-v46.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: efectiva-v43-apk
-          path: efectiva-v43.apk
+          name: efectiva-v46-apk
+          path: efectiva-v46.apk
 
       - name: Publish APK to GitHub Release (latest)
         env:
@@ -52,4 +52,4 @@ jobs:
           gh release delete latest --yes || true
           git tag -f latest
           git push -f origin latest
-          gh release create latest efectiva-v43.apk efectiva-debug.apk --title "Efectiva Android APK v43 (Auth PKCE + Cuenta Regresiva en Pantalla de Bloqueo + Alarma Escandalosa)" --notes "APK v43 con flujo OAuth PKCE, recuperación de contraseña sin localhost, cuenta regresiva en vivo en pantalla de bloqueo y alarma escandalosa."
+          gh release create latest efectiva-v46.apk efectiva-debug.apk --title "Efectiva Android APK v46 (Alarma en Pantalla Bloqueada + Fix Tareas IA + Endurecimiento)" --notes "APK v46 con pantalla de alarma sobre Lock Screen (Siguiente paso / +5m / +10m sin desbloquear), botones en notificaciones, fix de visibilidad de tareas creadas por IA y proteccion Self-XSS."

@@ -1,6 +1,12 @@
 // Autenticación y sincronización de Efectiva con Supabase.
 // La clave publishable es segura de incluir en una aplicación web pública.
 (() => {
+  // Aviso de seguridad Self-XSS contra ingeniería social en consola
+  try {
+    console.log('%c¡ALTO!', 'color:#ef4444;font-size:32px;font-weight:900;');
+    console.log('%cEsta consola es solo para desarrolladores. Nunca pegues código que alguien te pida aquí: podría robar tu sesión y tus datos privados de Efectiva.', 'color:#e2e8f0;font-size:13px;');
+  } catch (_) {}
+
   const SUPABASE_URL = 'https://uwxopjatesgptsrwyeqr.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_DvGtq7FNsg82Ufny1P1_OA_t-AMIpZU';
   const PUBLIC_APP_URL = 'https://russellralt.github.io/efectiva-app/';
@@ -445,7 +451,14 @@
       flushPendingSync();
       window.dispatchEvent(new CustomEvent('efectiva:authenticated'));
     } else {
-      showAuth();
+      let authErrMsg = '';
+      try {
+        const sp = new URLSearchParams(window.location.search || '');
+        const hp = new URLSearchParams((window.location.hash || '').replace(/^#/, ''));
+        const desc = sp.get('error_description') || hp.get('error_description');
+        if (desc) authErrMsg = '⚠️ ' + decodeURIComponent(desc.replace(/\+/g, ' '));
+      } catch (_) {}
+      showAuth(authErrMsg);
     }
   });
 })();

@@ -505,7 +505,7 @@
 
         ${(() => {
           const perms = getNativePerms();
-          const apkUrl = 'https://github.com/RussellRalt/efectiva-app/releases/latest/download/efectiva-v43.apk';
+          const apkUrl = 'https://github.com/RussellRalt/efectiva-app/releases/latest/download/efectiva-v46.apk';
           if (perms) {
             const hasPlayBridge = !!global.EfectivaPlayBridge;
             return `

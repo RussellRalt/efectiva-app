@@ -14,11 +14,14 @@ import android.os.Build;
  */
 public class EfectivaStepAlarmReceiver extends BroadcastReceiver {
     public static final String ACTION_FIRE_STEP_ALARM = "com.russellralt.efectiva.FIRE_STEP_ALARM";
-    private static final String PREFS_NAME = "efectiva_play_alarm_prefs";
-    private static final String KEY_TASK_NAME = "taskName";
-    private static final String KEY_STEP_INDEX = "stepIndex";
-    private static final String KEY_TOTAL_STEPS = "totalSteps";
-    private static final String KEY_STEP_TEXT = "stepText";
+    public static final String PREFS_NAME = "efectiva_play_alarm_prefs";
+    public static final String KEY_TASK_NAME = "taskName";
+    public static final String KEY_STEP_INDEX = "stepIndex";
+    public static final String KEY_TOTAL_STEPS = "totalSteps";
+    public static final String KEY_STEP_TEXT = "stepText";
+    public static final String KEY_PENDING_ACTION = "pendingAction";
+    public static final String KEY_PENDING_EXTRA_MIN = "pendingExtraMin";
+    public static final String KEY_PENDING_ACTION_TS = "pendingActionTs";
     private static final int ALARM_REQ_CODE = 4199;
 
     @Override
@@ -31,8 +34,13 @@ public class EfectivaStepAlarmReceiver extends BroadcastReceiver {
 
         Intent alarmSvc = new Intent(context, EfectivaLoudAlarmService.class);
         alarmSvc.setAction(EfectivaLoudAlarmService.ACTION_START);
-        alarmSvc.putExtra(EfectivaLoudAlarmService.EXTRA_TITLE, "⏰ ¡Tiempo agotado! · " + taskName);
+        alarmSvc.putExtra(EfectivaLoudAlarmService.EXTRA_ALARM_KIND, "step");
+        alarmSvc.putExtra(EfectivaLoudAlarmService.EXTRA_TITLE, "⏰ ¡Tiempo cumplido! · " + taskName);
         alarmSvc.putExtra(EfectivaLoudAlarmService.EXTRA_BODY, "Paso " + stepIndex + "/" + totalSteps + ": " + stepText);
+        alarmSvc.putExtra(EfectivaLoudAlarmService.EXTRA_TASK_NAME, taskName);
+        alarmSvc.putExtra(EfectivaLoudAlarmService.EXTRA_STEP_INDEX, stepIndex);
+        alarmSvc.putExtra(EfectivaLoudAlarmService.EXTRA_TOTAL_STEPS, totalSteps);
+        alarmSvc.putExtra(EfectivaLoudAlarmService.EXTRA_STEP_TEXT, stepText);
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(alarmSvc);
