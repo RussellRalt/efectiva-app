@@ -39,7 +39,7 @@ jobs:
           EFECTIVA_KEY_PASSWORD: ${{ secrets.EFECTIVA_KEY_PASSWORD }}
         run: |
           if [ -n "$EFECTIVA_KEYSTORE_BASE64" ]; then
-            echo "$EFECTIVA_KEYSTORE_BASE64" | base64 -d > /tmp/efectiva-signing.p12
+            printf '%s' "$EFECTIVA_KEYSTORE_BASE64" | tr -d '\r\n' | base64 -d > /tmp/efectiva-signing.p12
             export EFECTIVA_KEYSTORE_PATH=/tmp/efectiva-signing.p12
           fi
           cd android
