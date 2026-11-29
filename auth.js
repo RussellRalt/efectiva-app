@@ -22,7 +22,18 @@
   const PENDING_SYNC_PREFIX = 'efectiva_pending_sync_';
   let currentUser = null;
   let syncTimer = null;
+  let retryTimer = null;
+  let retryAttempt = 0;
   let syncInProgress = false;
+  let syncSeq = 0;
+  let syncStatus = { state: 'idle', lastSyncedAt: null, lastError: null };
+
+  function emitSyncStatus(state, extra = {}) {
+    syncStatus = { ...syncStatus, state, ...extra };
+    try {
+      window.dispatchEvent(new CustomEvent('efectiva:sync-status', { detail: { ...syncStatus } }));
+    } catch (_) {}
+  }
 
   function pendingSyncKey() {
     return currentUser ? PENDING_SYNC_PREFIX + currentUser.id : null;
@@ -41,30 +52,64 @@
     const key = pendingSyncKey();
     if (key) localStorage.removeItem(key);
   }
-  function queueSync(payload) {
+  function queueSync(payload, immediate = false) {
     if (!currentUser) return;
     const previous = readPendingSync() || {};
-    // Mantiene la última versión completa de cada área, nunca bloquea la UI.
-    writePendingSync({ ...previous, ...payload, _queuedAt: Date.now() });
-    if (navigator.onLine) flushPendingSync();
+    syncSeq = Math.max(syncSeq, Number(previous._seq || 0)) + 1;
+    // Mantiene la última versión completa de cada área sin perder cambios concurrentes.
+    writePendingSync({ ...previous, ...payload, _seq: syncSeq, _queuedAt: Date.now() });
+    emitSyncStatus('pending', { lastError: null });
+    clearTimeout(retryTimer);
+    if (immediate) {
+      clearTimeout(syncTimer);
+      if (navigator.onLine) flushPendingSync();
+    } else {
+      clearTimeout(syncTimer);
+      syncTimer = setTimeout(() => {
+        if (navigator.onLine) flushPendingSync();
+      }, 450);
+    }
   }
   async function flushPendingSync() {
     if (!currentUser || !navigator.onLine || syncInProgress) return;
     const pending = readPendingSync();
     if (!pending) return;
+    const flushedSeq = Number(pending._seq || 0);
     syncInProgress = true;
+    emitSyncStatus('syncing');
+    let needsAnotherPass = false;
     try {
-      const { _queuedAt, ...payload } = pending;
-      // Fusiona áreas (tareas/historial) para no sobrescribir una con otra.
+      const { _queuedAt, _seq, ...payload } = pending;
+      // Fusiona áreas (tareas/notas/chat/finanzas/tablas) para no sobrescribir una con otra.
       const current = await loadData() || {};
       await saveData({ ...current, ...payload });
-      clearPendingSync();
-      window.dispatchEvent(new CustomEvent('efectiva:sync-complete'));
+      const latest = readPendingSync();
+      if (!latest || Number(latest._seq || 0) <= flushedSeq) {
+        clearPendingSync();
+        retryAttempt = 0;
+        emitSyncStatus('synced', { lastSyncedAt: Date.now(), lastError: null });
+        window.dispatchEvent(new CustomEvent('efectiva:sync-complete'));
+      } else {
+        // Llegaron cambios nuevos mientras subíamos: no borrar la cola, re-ejecutar enseguida.
+        needsAnotherPass = true;
+      }
     } catch (error) {
-      // El cambio permanece en cola; se reintentará en el próximo "online".
-      console.warn('Efectiva quedó pendiente de sincronizar:', error.message);
+      // El cambio permanece seguro en cola; reintentar con backoff automático.
+      const msg = error && error.message ? error.message : String(error);
+      console.warn('Efectiva quedó pendiente de sincronizar:', msg);
+      emitSyncStatus('error', { lastError: msg });
+      const delays = [3000, 8000, 20000, 45000];
+      const delay = delays[Math.min(retryAttempt, delays.length - 1)];
+      retryAttempt++;
+      clearTimeout(retryTimer);
+      retryTimer = setTimeout(() => {
+        if (navigator.onLine) flushPendingSync();
+      }, delay);
     } finally {
       syncInProgress = false;
+      if (needsAnotherPass && navigator.onLine) {
+        setTimeout(() => flushPendingSync(), 80);
+      }
     }
   }
 
@@ -216,10 +261,8 @@
   }
 
   function scheduleSave(payload) {
-    // La UI ya guardó localmente. Encolamos y retornamos sin esperar a internet.
-    queueSync(payload);
-    clearTimeout(syncTimer);
-    syncTimer = setTimeout(flushPendingSync, 700);
+    // La UI ya guardó localmente. Encolamos con debounce atómico para agrupar ráfagas.
+    queueSync(payload, false);
   }
 
   // El historial se guarda dentro del mismo registro privado del usuario.
@@ -234,7 +277,7 @@
   async function saveAIChats(chats, currentChatId) {
     if (!currentUser) return;
     // Se encola igual que las tareas: el chat no espera una respuesta de red.
-    queueSync({ aiChats: chats, aiCurrentChatId: currentChatId || null });
+    queueSync({ aiChats: chats, aiCurrentChatId: currentChatId || null }, false);
   }
 
   async function getAccessToken() {
@@ -248,7 +291,12 @@
 
   async function flushNow() {
     clearTimeout(syncTimer);
+    clearTimeout(retryTimer);
     await flushPendingSync();
+  }
+
+  function getSyncStatus() {
+    return { ...syncStatus, hasPending: !!readPendingSync() };
   }
 
   async function getCloudJob() {
@@ -307,6 +355,7 @@
     get user() { return currentUser; },
     getAccessToken,
     flushNow,
+    getSyncStatus,
     getCloudJob,
     clearCloudJob,
     subscribeCloudJob,
@@ -318,6 +367,16 @@
   };
 
   window.addEventListener('online', () => flushPendingSync());
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && currentUser && readPendingSync()) {
+      flushNow().catch(() => {});
+    }
+  });
+  window.addEventListener('pagehide', () => {
+    if (currentUser && readPendingSync()) {
+      flushNow().catch(() => {});
+    }
+  });
 
   function showSetNewPasswordModal() {
     hideAuth();

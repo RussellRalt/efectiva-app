@@ -31,19 +31,30 @@ jobs:
           npm install
           npm run cap:sync
 
-      - name: Build Debug APK with Gradle
+      - name: Build Signed APK with Gradle (Persistent Keystore)
+        env:
+          EFECTIVA_KEYSTORE_BASE64: ${{ secrets.EFECTIVA_KEYSTORE_BASE64 }}
+          EFECTIVA_KEYSTORE_PASSWORD: ${{ secrets.EFECTIVA_KEYSTORE_PASSWORD }}
+          EFECTIVA_KEY_ALIAS: ${{ secrets.EFECTIVA_KEY_ALIAS }}
+          EFECTIVA_KEY_PASSWORD: ${{ secrets.EFECTIVA_KEY_PASSWORD }}
         run: |
+          if [ -n "$EFECTIVA_KEYSTORE_BASE64" ]; then
+            echo "$EFECTIVA_KEYSTORE_BASE64" | base64 -d > /tmp/efectiva-signing.p12
+            export EFECTIVA_KEYSTORE_PATH=/tmp/efectiva-signing.p12
+          fi
           cd android
           chmod +x gradlew
           ./gradlew assembleDebug
+          rm -f /tmp/efectiva-signing.p12
           cp app/build/outputs/apk/debug/app-debug.apk ../efectiva-debug.apk
-          cp app/build/outputs/apk/debug/app-debug.apk ../efectiva-v46.apk
+          cp app/build/outputs/apk/debug/app-debug.apk ../efectiva-v47.apk
+          jarsigner -verify -certs ../efectiva-v47.apk | head -n 15
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: efectiva-v46-apk
-          path: efectiva-v46.apk
+          name: efectiva-v47-apk
+          path: efectiva-v47.apk
 
       - name: Publish APK to GitHub Release (latest)
         env:
@@ -52,4 +63,4 @@ jobs:
           gh release delete latest --yes || true
           git tag -f latest
           git push -f origin latest
-          gh release create latest efectiva-v46.apk efectiva-debug.apk --title "Efectiva Android APK v46 (Alarma en Pantalla Bloqueada + Fix Tareas IA + Endurecimiento)" --notes "APK v46 con pantalla de alarma sobre Lock Screen (Siguiente paso / +5m / +10m sin desbloquear), botones en notificaciones, fix de visibilidad de tareas creadas por IA y proteccion Self-XSS."
+          gh release create latest efectiva-v47.apk efectiva-debug.apk --title "Efectiva Android APK v47 (Sync Nube Blindado + Firma Persistente)" --notes "APK v47 con fix critico de sincronizacion en la nube (elimina perdida de tareas/notas por race condition en cola de sync, sincroniza Notas, Plantillas, Reglas y Estadisticas, flush automatico al minimizar y antes de hidratar) y firma digital persistente para actualizar encima sin desinstalar."

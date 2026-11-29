@@ -102,6 +102,7 @@ const confirmNoBtn = document.getElementById('confirmNoBtn');
  * EVENTOS DE CARGA
  ************************************************************************/
 let efectivaInitialized = false;
+let isHydratingFromCloud = false;
 
 async function initializeEfectiva() {
   if (efectivaInitialized || !window.EfectivaCloud?.user) return;
@@ -109,38 +110,47 @@ async function initializeEfectiva() {
   loadDataFromLocalStorage();
 
   try {
+    // Subir cualquier cambio local pendiente ANTES de descargar la nube para no perder ediciones offline.
+    if (typeof window.EfectivaCloud.flushNow === 'function') {
+      await window.EfectivaCloud.flushNow();
+    }
     const cloudData = await window.EfectivaCloud.loadData();
     if (cloudData && Array.isArray(cloudData.folders)) {
-      folders = cloudData.folders;
-      trash = cloudData.trash || [];
-      localStorage.setItem('foldersDataV4', JSON.stringify({ folders, trash }));
-      if (Array.isArray(cloudData.notes) && (cloudData.notes.length > 0 || notes.length === 0)) {
-        notes = cloudData.notes;
-        saveNotes();
-      }
-      if (Array.isArray(cloudData.userTemplates) && (cloudData.userTemplates.length > 0 || userTemplates.length === 0)) {
-        userTemplates = cloudData.userTemplates;
-        saveUserTemplates();
-      }
-      if (Array.isArray(cloudData.automationRules) && (cloudData.automationRules.length > 0 || automationRules.length === 0)) {
-        automationRules = cloudData.automationRules;
-        saveAutomationRules();
-      }
-      if (Array.isArray(cloudData.agentMemory) && cloudData.agentMemory.length > 0) {
-        try { localStorage.setItem('efectivaAgentMemoryV1', JSON.stringify(cloudData.agentMemory)); } catch (_) {}
-      }
-      if (cloudData.userStats && typeof cloudData.userStats === 'object') {
-        userStats = Object.assign(userStats, cloudData.userStats);
-        saveUserStats();
-      }
-      if (cloudData.finance && window.EfectivaFinance && typeof window.EfectivaFinance.hydrateFromCloud === 'function') {
-        window.EfectivaFinance.hydrateFromCloud(cloudData.finance);
-      }
-      if (Array.isArray(cloudData.tables) && window.EfectivaTables && typeof window.EfectivaTables.hydrateFromCloud === 'function') {
-        window.EfectivaTables.hydrateFromCloud(cloudData.tables);
+      isHydratingFromCloud = true;
+      try {
+        folders = cloudData.folders;
+        trash = cloudData.trash || [];
+        localStorage.setItem('foldersDataV4', JSON.stringify({ folders, trash }));
+        if (Array.isArray(cloudData.notes) && (cloudData.notes.length > 0 || notes.length === 0)) {
+          notes = cloudData.notes;
+          saveNotes();
+        }
+        if (Array.isArray(cloudData.userTemplates) && (cloudData.userTemplates.length > 0 || userTemplates.length === 0)) {
+          userTemplates = cloudData.userTemplates;
+          saveUserTemplates();
+        }
+        if (Array.isArray(cloudData.automationRules) && (cloudData.automationRules.length > 0 || automationRules.length === 0)) {
+          automationRules = cloudData.automationRules;
+          saveAutomationRules();
+        }
+        if (Array.isArray(cloudData.agentMemory) && cloudData.agentMemory.length > 0) {
+          try { localStorage.setItem('efectivaAgentMemoryV1', JSON.stringify(cloudData.agentMemory)); } catch (_) {}
+        }
+        if (cloudData.userStats && typeof cloudData.userStats === 'object') {
+          userStats = Object.assign(userStats, cloudData.userStats);
+          saveUserStats();
+        }
+        if (cloudData.finance && window.EfectivaFinance && typeof window.EfectivaFinance.hydrateFromCloud === 'function') {
+          window.EfectivaFinance.hydrateFromCloud(cloudData.finance);
+        }
+        if (Array.isArray(cloudData.tables) && window.EfectivaTables && typeof window.EfectivaTables.hydrateFromCloud === 'function') {
+          window.EfectivaTables.hydrateFromCloud(cloudData.tables);
+        }
+      } finally {
+        isHydratingFromCloud = false;
       }
     } else {
-      window.EfectivaCloud.scheduleSave({ folders, trash });
+      window.EfectivaCloud.scheduleSave({ folders, trash, notes, userTemplates, automationRules, userStats });
     }
   } catch (error) {
     console.error('No se pudo cargar la nube:', error.message);
@@ -2008,6 +2018,9 @@ function saveNotes() {
   try {
     localStorage.setItem('asista_notes', JSON.stringify(notes));
   } catch(e) {}
+  if (!isHydratingFromCloud) {
+    window.EfectivaCloud?.scheduleSave({ notes });
+  }
 }
 loadNotes();
 
@@ -2022,6 +2035,9 @@ function saveUserStats() {
   try {
     localStorage.setItem('asista_user_stats', JSON.stringify(userStats));
   } catch(e) {}
+  if (!isHydratingFromCloud) {
+    window.EfectivaCloud?.scheduleSave({ userStats });
+  }
 }
 loadUserStats();
 
@@ -2548,6 +2564,9 @@ function saveAutomationRules() {
   try {
     localStorage.setItem('asista_automation_rules', JSON.stringify(automationRules));
   } catch(e) {}
+  if (!isHydratingFromCloud) {
+    window.EfectivaCloud?.scheduleSave({ automationRules });
+  }
 }
 loadAutomationRules();
 
@@ -2567,6 +2586,9 @@ function saveUserTemplates() {
   try {
     localStorage.setItem(USER_TEMPLATES_KEY, JSON.stringify(userTemplates));
   } catch (e) {}
+  if (!isHydratingFromCloud) {
+    window.EfectivaCloud?.scheduleSave({ userTemplates });
+  }
 }
 loadUserTemplates();
 
