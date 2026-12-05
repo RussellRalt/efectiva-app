@@ -63,17 +63,17 @@ public class EfectivaLoudAlarmService extends Service {
             return START_NOT_STICKY;
         }
         if (ACTION_STEP_NEXT.equals(action)) {
-            handleNativeStepAction("next", 0);
+            forwardToActionReceiver(EfectivaNotificationActionReceiver.ACTION_NEXT_STEP);
             stopAlarmAndSelf();
             return START_NOT_STICKY;
         }
         if (ACTION_STEP_ADD_5M.equals(action)) {
-            handleNativeStepAction("extend", 5);
+            forwardToActionReceiver(EfectivaNotificationActionReceiver.ACTION_EXTEND_5M);
             stopAlarmAndSelf();
             return START_NOT_STICKY;
         }
         if (ACTION_STEP_ADD_10M.equals(action)) {
-            handleNativeStepAction("extend", 10);
+            forwardToActionReceiver(EfectivaNotificationActionReceiver.ACTION_EXTEND_10M);
             stopAlarmAndSelf();
             return START_NOT_STICKY;
         }
@@ -102,47 +102,10 @@ public class EfectivaLoudAlarmService extends Service {
         return START_NOT_STICKY;
     }
 
-    private void handleNativeStepAction(String actionType, int extraMin) {
-        SharedPreferences prefs = getSharedPreferences(EfectivaStepAlarmReceiver.PREFS_NAME, Context.MODE_PRIVATE);
-        prefs.edit()
-                .putString(EfectivaStepAlarmReceiver.KEY_PENDING_ACTION, actionType)
-                .putInt(EfectivaStepAlarmReceiver.KEY_PENDING_EXTRA_MIN, extraMin)
-                .putLong(EfectivaStepAlarmReceiver.KEY_PENDING_ACTION_TS, System.currentTimeMillis())
-                .apply();
-
-        // Si extendió tiempo desde pantalla bloqueada, reprogramar barra y alarma exacta al instante
-        if ("extend".equals(actionType) && extraMin > 0) {
-            String taskName = prefs.getString(EfectivaStepAlarmReceiver.KEY_TASK_NAME, "Tarea en curso");
-            int stepIndex = prefs.getInt(EfectivaStepAlarmReceiver.KEY_STEP_INDEX, 1);
-            int totalSteps = prefs.getInt(EfectivaStepAlarmReceiver.KEY_TOTAL_STEPS, 1);
-            String stepText = prefs.getString(EfectivaStepAlarmReceiver.KEY_STEP_TEXT, "Paso actual");
-            int sec = extraMin * 60;
-
-            EfectivaStepAlarmReceiver.scheduleExact(this, ((long) sec) * 1000L, taskName, stepIndex, totalSteps, stepText);
-
-            Intent liveSvc = new Intent(this, EfectivaPlayForegroundService.class);
-            liveSvc.setAction(EfectivaPlayForegroundService.ACTION_UPDATE);
-            liveSvc.putExtra(EfectivaPlayForegroundService.EXTRA_TASK_NAME, taskName);
-            liveSvc.putExtra(EfectivaPlayForegroundService.EXTRA_STEP_INDEX, stepIndex);
-            liveSvc.putExtra(EfectivaPlayForegroundService.EXTRA_TOTAL_STEPS, totalSteps);
-            liveSvc.putExtra(EfectivaPlayForegroundService.EXTRA_STEP_TEXT, stepText);
-            liveSvc.putExtra(EfectivaPlayForegroundService.EXTRA_HAS_COUNTDOWN, true);
-            liveSvc.putExtra(EfectivaPlayForegroundService.EXTRA_SECONDS, sec);
-            liveSvc.putExtra(EfectivaPlayForegroundService.EXTRA_IS_OVERDUE, false);
-            try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(liveSvc);
-                else startService(liveSvc);
-            } catch (Exception ignored) {}
-        } else {
-            EfectivaStepAlarmReceiver.cancel(this);
-        }
-
-        // Notificar en vivo a MainActivity si la WebView está activa
+    private void forwardToActionReceiver(String receiverAction) {
         try {
-            Intent bcast = new Intent(ACTION_BROADCAST_PLAY_ACTION);
-            bcast.setPackage(getPackageName());
-            bcast.putExtra("action", actionType);
-            bcast.putExtra("extraMin", extraMin);
+            Intent bcast = new Intent(this, EfectivaNotificationActionReceiver.class);
+            bcast.setAction(receiverAction);
             sendBroadcast(bcast);
         } catch (Exception ignored) {}
     }
@@ -185,13 +148,27 @@ public class EfectivaLoudAlarmService extends Service {
             }
             PendingIntent fullScreenPi = PendingIntent.getActivity(this, 4015, lockIntent, piFlags);
 
-            Intent nextIntent = new Intent(this, EfectivaLoudAlarmService.class);
-            nextIntent.setAction(ACTION_STEP_NEXT);
-            PendingIntent nextPi = PendingIntent.getService(this, 4016, nextIntent, piFlags);
+            Intent add5Intent = new Intent(this, EfectivaNotificationActionReceiver.class);
+            add5Intent.setAction(EfectivaNotificationActionReceiver.ACTION_EXTEND_5M);
+            PendingIntent add5Pi = PendingIntent.getBroadcast(this, 4017, add5Intent, piFlags);
 
-            Intent add5Intent = new Intent(this, EfectivaLoudAlarmService.class);
-            add5Intent.setAction(ACTION_STEP_ADD_5M);
-            PendingIntent add5Pi = PendingIntent.getService(this, 4017, add5Intent, piFlags);
+            Intent nextIntent = new Intent(this, EfectivaNotificationActionReceiver.class);
+            nextIntent.setAction(EfectivaNotificationActionReceiver.ACTION_NEXT_STEP);
+            PendingIntent nextPi = PendingIntent.getBroadcast(this, 4016, nextIntent, piFlags);
+
+            Intent silenceIntent = new Intent(this, EfectivaNotificationActionReceiver.class);
+            silenceIntent.setAction(EfectivaNotificationActionReceiver.ACTION_SILENCE);
+            PendingIntent silencePi = PendingIntent.getBroadcast(this, 4018, silenceIntent, piFlags);
+
+            NotificationCompat.Action add5Action = new NotificationCompat.Action.Builder(0, "⏱ +5 min", add5Pi)
+                    .setAuthenticationRequired(false)
+                    .build();
+            NotificationCompat.Action nextAction = new NotificationCompat.Action.Builder(0, "⏭ Siguiente", nextPi)
+                    .setAuthenticationRequired(false)
+                    .build();
+            NotificationCompat.Action silenceAction = new NotificationCompat.Action.Builder(0, "🔇 Silenciar", silencePi)
+                    .setAuthenticationRequired(false)
+                    .build();
 
             return new NotificationCompat.Builder(this, CHANNEL_ID)
                     .setContentTitle(title)
@@ -201,23 +178,24 @@ public class EfectivaLoudAlarmService extends Service {
                     .setCategory(NotificationCompat.CATEGORY_ALARM)
                     .setPriority(NotificationCompat.PRIORITY_MAX)
                     .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                    .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
                     .setOngoing(true)
                     .setAutoCancel(false)
                     .setFullScreenIntent(fullScreenPi, true)
                     .setContentIntent(openPi)
-                    .addAction(0, "⏭ Siguiente paso", nextPi)
-                    .addAction(0, "⏱ +5 min", add5Pi)
-                    .addAction(0, "▶ Abrir", openPi)
+                    .addAction(add5Action)
+                    .addAction(nextAction)
+                    .addAction(silenceAction)
                     .build();
         }
 
-        Intent stopIntent = new Intent(this, EfectivaLoudAlarmService.class);
-        stopIntent.setAction(ACTION_STOP);
-        PendingIntent stopPi = PendingIntent.getService(this, 4011, stopIntent, piFlags);
+        Intent stopIntent = new Intent(this, EfectivaNotificationActionReceiver.class);
+        stopIntent.setAction(EfectivaNotificationActionReceiver.ACTION_IDLE_SILENCE);
+        PendingIntent stopPi = PendingIntent.getBroadcast(this, 4011, stopIntent, piFlags);
 
-        Intent disableIntent = new Intent(this, EfectivaLoudAlarmService.class);
-        disableIntent.setAction(ACTION_DISABLE);
-        PendingIntent disablePi = PendingIntent.getService(this, 4012, disableIntent, piFlags);
+        Intent disableIntent = new Intent(this, EfectivaNotificationActionReceiver.class);
+        disableIntent.setAction(EfectivaNotificationActionReceiver.ACTION_IDLE_DISABLE);
+        PendingIntent disablePi = PendingIntent.getBroadcast(this, 4012, disableIntent, piFlags);
 
         return new NotificationCompat.Builder(this, CHANNEL_ID)
                 .setContentTitle(title)
@@ -227,6 +205,7 @@ public class EfectivaLoudAlarmService extends Service {
                 .setCategory(NotificationCompat.CATEGORY_ALARM)
                 .setPriority(NotificationCompat.PRIORITY_MAX)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
                 .setOngoing(true)
                 .setAutoCancel(false)
                 .setFullScreenIntent(openPi, true)

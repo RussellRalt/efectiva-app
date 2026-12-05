@@ -23,6 +23,9 @@ import org.json.JSONObject;
  * Expuesto como window.EfectivaIdleAlarmBridge en MainActivity.
  */
 public class EfectivaIdleAlarmBridge {
+    public static final String PERM_PREFS = "efectiva_perm_prefs";
+    public static final String KEY_ASKED_NOTIF = "asked_notif_perm";
+
     private final Activity activity;
     private final Context context;
 
@@ -116,14 +119,34 @@ public class EfectivaIdleAlarmBridge {
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
                         && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                    ActivityCompat.requestPermissions(activity, new String[]{Manifest.permission.POST_NOTIFICATIONS}, 4021);
+                    SharedPreferences prefs = context.getSharedPreferences(PERM_PREFS, Context.MODE_PRIVATE);
+                    boolean askedBefore = prefs.getBoolean(KEY_ASKED_NOTIF, false);
+                    boolean shouldShowRationale = ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.POST_NOTIFICATIONS);
+                    if (!askedBefore || shouldShowRationale) {
+                        prefs.edit().putBoolean(KEY_ASKED_NOTIF, true).apply();
+                        ActivityCompat.requestPermissions(
+                                activity,
+                                new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                                MainActivity.REQ_POST_NOTIFICATIONS
+                        );
+                    } else {
+                        openNotificationSettings();
+                    }
                 } else {
-                    Intent intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
-                    intent.putExtra(Settings.EXTRA_APP_PACKAGE, context.getPackageName());
-                    activity.startActivity(intent);
+                    openNotificationSettings();
                 }
             } catch (Exception ignored) {}
         });
+    }
+
+    private void openNotificationSettings() {
+        try {
+            Intent intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+            intent.putExtra(Settings.EXTRA_APP_PACKAGE, context.getPackageName());
+            activity.startActivity(intent);
+        } catch (Exception e) {
+            openAppSettings();
+        }
     }
 
     @JavascriptInterface

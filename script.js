@@ -3230,6 +3230,14 @@ function startPresentation(task, restoredState = null) {
   if ('Notification' in window && Notification.permission === 'default') {
     try { Notification.requestPermission(); } catch (e) {}
   }
+  try {
+    if (window.EfectivaIdleAlarmBridge && typeof window.EfectivaIdleAlarmBridge.getPermissionsStatus === 'function') {
+      const p = JSON.parse(window.EfectivaIdleAlarmBridge.getPermissionsStatus());
+      if (p && p.notifications === false && typeof showVoiceNotice === 'function') {
+        showVoiceNotice('⚠️ Activa Notificaciones en 🚨 para ver controles en pantalla bloqueada');
+      }
+    }
+  } catch (_) {}
   stopAllSpeechSynthesis();
   presentationModal.style.display = 'flex';
   addMinimizeButton();
@@ -4133,15 +4141,32 @@ function syncNativePlayNotification() {
     const secondsVal = hasCountdown
       ? (Number.isFinite(currentStepCountdown) ? Math.round(currentStepCountdown) : Math.round((presentationBaseSeconds || 0) - elapsed))
       : (Number.isFinite(timerSeconds) ? Math.round(timerSeconds) : Math.round((presentationBaseSeconds || 0) + elapsed));
+    const totalStepsCount = (Array.isArray(presentationSteps) ? presentationSteps.length : 1) || 1;
 
-    bridge.startOrUpdate(
-      taskName,
-      (currentStepIndex || 0) + 1,
-      (Array.isArray(presentationSteps) ? presentationSteps.length : 1) || 1,
-      stepText.slice(0, 240),
-      hasCountdown,
-      secondsVal
-    );
+    if (typeof bridge.startOrUpdateWithSteps === 'function') {
+      const stepsPayload = (Array.isArray(presentationSteps) ? presentationSteps : []).map((s, idx) => ({
+        text: String(extractStepText(s) || '').slice(0, 180),
+        sec: (currentPresentationTask.stepTimes && Number(currentPresentationTask.stepTimes[idx])) || 0
+      }));
+      bridge.startOrUpdateWithSteps(
+        taskName,
+        (currentStepIndex || 0) + 1,
+        totalStepsCount,
+        stepText.slice(0, 240),
+        hasCountdown,
+        secondsVal,
+        JSON.stringify(stepsPayload)
+      );
+    } else if (typeof bridge.startOrUpdate === 'function') {
+      bridge.startOrUpdate(
+        taskName,
+        (currentStepIndex || 0) + 1,
+        totalStepsCount,
+        stepText.slice(0, 240),
+        hasCountdown,
+        secondsVal
+      );
+    }
   } catch (_) {}
 }
 
@@ -4153,8 +4178,8 @@ function stopNativePlayNotification() {
   } catch (_) {}
 }
 
-// Receptor de acciones ejecutadas desde la pantalla bloqueada o botones de notificación Android (v46)
-window.__efectivaNativePlayAction = function (action, extraMin) {
+// Receptor de acciones ejecutadas desde la pantalla bloqueada o botones de notificación Android (v49)
+window.__efectivaNativePlayAction = function (action, extraMin, newEndTs, actionTs) {
   try {
     if (!presentationOpen || !currentPresentationTask) return;
     const box = document.getElementById('delayJustifyBox');
@@ -4164,10 +4189,29 @@ window.__efectivaNativePlayAction = function (action, extraMin) {
 
     if (action === 'next') {
       stopStepOvertimeAlarm();
-      nextStep(true);
+      nextStep(false);
+      if (presentationOpen && currentPresentationTask && Number(actionTs) > 0 && Number(actionTs) <= Date.now()) {
+        presentationStepStartedAt = Number(actionTs);
+        syncPresentationClock();
+        saveActivePresentationState();
+      }
     } else if (action === 'extend') {
       const mins = Math.max(1, Number(extraMin) || 5);
-      logStepDelay(currentPresentationTask, currentStepIndex, 'Extensión desde pantalla bloqueada', mins, 0);
+      logStepDelay(currentPresentationTask, currentStepIndex, 'Extensión rápida desde notificación', mins, 0);
+      if (Number(newEndTs) > 0 && currentPresentationTask && currentPresentationTask.totalTime) {
+        const remainingAtNow = Math.max(0, Math.round((Number(newEndTs) - Date.now()) / 1000));
+        presentationBaseSeconds = remainingAtNow;
+        presentationStepStartedAt = Date.now();
+        currentStepCountdown = remainingAtNow;
+        presentationAlarmFired = false;
+        syncPresentationClock();
+        saveActivePresentationState();
+      }
+    } else if (action === 'silence') {
+      stopStepOvertimeAlarm();
+    } else if (action === 'stop') {
+      stopStepOvertimeAlarm();
+      if (typeof closePresentation === 'function') closePresentation();
     }
   } catch (_) {}
 };
@@ -4175,15 +4219,29 @@ window.__efectivaNativePlayAction = function (action, extraMin) {
 function consumePendingNativePlayAction() {
   try {
     const bridge = window.EfectivaPlayBridge;
-    if (!bridge || typeof bridge.consumePendingAction !== 'function') return;
-    const raw = bridge.consumePendingAction();
-    if (!raw) return;
-    const parsed = JSON.parse(raw);
-    if (parsed && parsed.action) {
-      window.__efectivaNativePlayAction(parsed.action, parsed.extraMin || 0);
+    if (!bridge) return;
+    let items = [];
+    if (typeof bridge.consumePendingActions === 'function') {
+      const rawArr = bridge.consumePendingActions();
+      if (rawArr) {
+        const parsedArr = JSON.parse(rawArr);
+        if (Array.isArray(parsedArr)) items = parsedArr;
+      }
+    } else if (typeof bridge.consumePendingAction === 'function') {
+      const raw = bridge.consumePendingAction();
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.action) items = [parsed];
+      }
+    }
+    for (const item of items) {
+      if (item && item.action) {
+        window.__efectivaNativePlayAction(item.action, item.extraMin || 0, item.newEndTs || 0, item.ts || 0);
+      }
     }
   } catch (_) {}
 }
+window.__efectivaConsumeNativePlayActions = consumePendingNativePlayAction;
 
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) setTimeout(consumePendingNativePlayAction, 200);

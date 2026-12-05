@@ -47,14 +47,14 @@ jobs:
           ./gradlew assembleDebug
           rm -f /tmp/efectiva-signing.p12
           cp app/build/outputs/apk/debug/app-debug.apk ../efectiva-debug.apk
-          cp app/build/outputs/apk/debug/app-debug.apk ../efectiva-v47.apk
-          jarsigner -verify -certs ../efectiva-v47.apk | head -n 15
+          cp app/build/outputs/apk/debug/app-debug.apk ../efectiva-v49.apk
+          jarsigner -verify -certs ../efectiva-v49.apk | head -n 15
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: efectiva-v47-apk
-          path: efectiva-v47.apk
+          name: efectiva-v49-apk
+          path: efectiva-v49.apk
 
       - name: Publish APK to GitHub Release (latest)
         env:
@@ -63,4 +63,4 @@ jobs:
           gh release delete latest --yes || true
           git tag -f latest
           git push -f origin latest
-          gh release create latest efectiva-v47.apk efectiva-debug.apk --title "Efectiva Android APK v47 (Sync Nube Blindado + Firma Persistente)" --notes "APK v47 con fix critico de sincronizacion en la nube (elimina perdida de tareas/notas por race condition en cola de sync, sincroniza Notas, Plantillas, Reglas y Estadisticas, flush automatico al minimizar y antes de hidratar) y firma digital persistente para actualizar encima sin desinstalar."
+          gh release create latest efectiva-v49.apk efectiva-debug.apk --title "Efectiva Android APK v49 (Controles Rápidos en Notificación y Pantalla Bloqueada + Fix Permiso Notificaciones)" --notes "APK v49 con BroadcastReceiver nativo en notificación persistente y pantalla de bloqueo (+5m / Siguiente paso / +Min RemoteInput / Silenciar), canal IMPORTANCE_HIGH en Modo Play y flujo corregido de permiso POST_NOTIFICATIONS."

@@ -19,6 +19,10 @@ public class EfectivaStepAlarmReceiver extends BroadcastReceiver {
     public static final String KEY_STEP_INDEX = "stepIndex";
     public static final String KEY_TOTAL_STEPS = "totalSteps";
     public static final String KEY_STEP_TEXT = "stepText";
+    public static final String KEY_END_TIMESTAMP_MS = "endTimestampMs";
+    public static final String KEY_HAS_COUNTDOWN = "hasCountdown";
+    public static final String KEY_STEPS_JSON = "stepsJson";
+    public static final String KEY_PENDING_ACTIONS_JSON = "pendingActionsJson";
     public static final String KEY_PENDING_ACTION = "pendingAction";
     public static final String KEY_PENDING_EXTRA_MIN = "pendingExtraMin";
     public static final String KEY_PENDING_ACTION_TS = "pendingActionTs";
@@ -31,6 +35,8 @@ public class EfectivaStepAlarmReceiver extends BroadcastReceiver {
         int stepIndex = prefs.getInt(KEY_STEP_INDEX, 1);
         int totalSteps = prefs.getInt(KEY_TOTAL_STEPS, 1);
         String stepText = prefs.getString(KEY_STEP_TEXT, "Paso actual");
+
+        prefs.edit().putLong(KEY_END_TIMESTAMP_MS, 0L).apply();
 
         Intent alarmSvc = new Intent(context, EfectivaLoudAlarmService.class);
         alarmSvc.setAction(EfectivaLoudAlarmService.ACTION_START);
@@ -57,6 +63,7 @@ public class EfectivaStepAlarmReceiver extends BroadcastReceiver {
         liveSvc.putExtra(EfectivaPlayForegroundService.EXTRA_STEP_TEXT, stepText);
         liveSvc.putExtra(EfectivaPlayForegroundService.EXTRA_HAS_COUNTDOWN, true);
         liveSvc.putExtra(EfectivaPlayForegroundService.EXTRA_SECONDS, 0);
+        liveSvc.putExtra(EfectivaPlayForegroundService.EXTRA_END_TIMESTAMP_MS, 0L);
         liveSvc.putExtra(EfectivaPlayForegroundService.EXTRA_IS_OVERDUE, true);
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -76,18 +83,20 @@ public class EfectivaStepAlarmReceiver extends BroadcastReceiver {
             String stepText
     ) {
         try {
+            long triggerAt = System.currentTimeMillis() + Math.max(1000L, delayMs);
             SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
             prefs.edit()
                     .putString(KEY_TASK_NAME, taskName != null ? taskName : "Tarea en curso")
                     .putInt(KEY_STEP_INDEX, Math.max(1, stepIndex))
                     .putInt(KEY_TOTAL_STEPS, Math.max(1, totalSteps))
                     .putString(KEY_STEP_TEXT, stepText != null ? stepText : "Paso actual")
+                    .putBoolean(KEY_HAS_COUNTDOWN, true)
+                    .putLong(KEY_END_TIMESTAMP_MS, triggerAt)
                     .apply();
 
             AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
             if (am == null) return;
 
-            long triggerAt = System.currentTimeMillis() + Math.max(1000L, delayMs);
             PendingIntent pi = buildPendingIntent(ctx);
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {

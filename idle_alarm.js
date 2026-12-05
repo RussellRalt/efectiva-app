@@ -505,9 +505,9 @@
 
         ${(() => {
           const perms = getNativePerms();
-          const apkUrl = 'https://github.com/RussellRalt/efectiva-app/releases/latest/download/efectiva-v46.apk';
+          const apkUrl = 'https://github.com/RussellRalt/efectiva-app/releases/latest/download/efectiva-v49.apk';
           if (perms) {
-            const hasPlayBridge = !!global.EfectivaPlayBridge;
+            const hasPlayBridge = !!(global.EfectivaPlayBridge && typeof global.EfectivaPlayBridge.consumePendingActions === 'function');
             return `
               <div class="idle-perms-box">
                 <div class="idle-perms-title">Permisos Android (para nunca cerrarse ni fallar)</div>
@@ -518,11 +518,12 @@
                   <button type="button" class="fin-btn sm" id="permFullBtn">${perms.fullScreenIntent ? '✅' : '⚠️'} Pantalla bloqueada</button>
                   <button type="button" class="fin-btn sm" id="permAppSettingsBtn">⚙️ Ajustes del teléfono</button>
                 </div>
-                <small style="opacity:0.88;">${hasPlayBridge ? '✅ Barra en vivo durante Play activa (APK v43)' : '⚠️ Actualizá a APK v43 para barra en vivo durante Play'}</small>
+                ${!perms.notifications ? '<div style="margin:6px 0;padding:6px 8px;border-radius:8px;background:rgba(245,158,11,0.16);border:1px solid rgba(245,158,11,0.45);font-size:0.78rem;line-height:1.35;">⚠️ Sin permiso de Notificaciones, Android oculta la barra en vivo y los controles en pantalla bloqueada. Tocá <strong>⚠️ Notificaciones</strong> arriba para activarlo.</div>' : ''}
+                <small style="opacity:0.88;">${hasPlayBridge ? '✅ Barra en vivo y controles rápidos en pantalla bloqueada activos (APK v49)' : '⚠️ Actualizá a APK v49 para barra en vivo y controles en pantalla bloqueada'}</small>
                 <div class="idle-snooze-row" style="margin-top:4px;">
                   <button type="button" class="fin-btn sm primary" id="idleTestLoudBtn">🔊 Probar alarma</button>
                   <button type="button" class="fin-btn sm danger" id="idleStopLoudBtn">🔇 Silenciar ahora</button>
-                  ${!hasPlayBridge ? `<a class="fin-btn sm primary" href="${apkUrl}" target="_blank" rel="noopener" style="text-decoration:none;">⬇ Descargar APK v43</a>` : ''}
+                  ${!hasPlayBridge ? `<a class="fin-btn sm primary" href="${apkUrl}" target="_blank" rel="noopener" style="text-decoration:none;">⬇ Descargar APK v49</a>` : ''}
                 </div>
               </div>
             `;
@@ -531,10 +532,10 @@
           if (isOldApk) {
             return `
               <div class="idle-perms-box">
-                <div class="idle-perms-title">Actualización de APK requerida (v43)</div>
-                <small style="opacity:0.9;">Tu APK actual aún no incluye los permisos nativos ni la barra en vivo durante Play. Instalá la APK v43 para que Android no cierre la app al ir a WhatsApp.</small>
+                <div class="idle-perms-title">Actualización de APK requerida (v49)</div>
+                <small style="opacity:0.9;">Tu APK actual aún no incluye los permisos nativos ni los controles en pantalla bloqueada durante Play. Instalá la APK v49 para que Android no cierre la app al ir a WhatsApp.</small>
                 <div class="idle-snooze-row" style="margin-top:6px;">
-                  <a class="fin-btn sm primary" href="${apkUrl}" target="_blank" rel="noopener" style="text-decoration:none;">⬇ Descargar APK v43</a>
+                  <a class="fin-btn sm primary" href="${apkUrl}" target="_blank" rel="noopener" style="text-decoration:none;">⬇ Descargar APK v49</a>
                   <button type="button" class="fin-btn sm" id="idleTestWebLoudBtn">🔊 Probar sonido</button>
                 </div>
               </div>
@@ -543,10 +544,10 @@
           return `
             <div class="idle-perms-box">
               <div class="idle-perms-title">Modo Alarma con app cerrada</div>
-              <small style="opacity:0.85;">Para barra fija en notificaciones y alarma escandalosa al ir a WhatsApp o cerrar la app, instalá la APK Android v43.</small>
+              <small style="opacity:0.85;">Para barra fija en notificaciones y alarma escandalosa al ir a WhatsApp o cerrar la app, instalá la APK Android v49.</small>
               <div class="idle-snooze-row" style="margin-top:6px;">
                 <button type="button" class="fin-btn sm primary" id="idleTestWebLoudBtn">🔊 Probar sonido ahora</button>
-                <a class="fin-btn sm" href="${apkUrl}" target="_blank" rel="noopener" style="text-decoration:none;">📱 Descargar APK v43</a>
+                <a class="fin-btn sm" href="${apkUrl}" target="_blank" rel="noopener" style="text-decoration:none;">📱 Descargar APK v49</a>
               </div>
             </div>
           `;
@@ -753,6 +754,12 @@
     };
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden) onResumeForeground();
+    });
+    window.addEventListener('efectiva:permissions-changed', () => {
+      evaluateIdleAlarm(false);
+      if (panelOpen && document.getElementById('idleAlarmModal')) {
+        openIdleAlarmPanel();
+      }
     });
     try {
       const CapAppIdle = global.Capacitor?.Plugins?.App;

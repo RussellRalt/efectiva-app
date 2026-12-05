@@ -11,15 +11,15 @@ import android.content.pm.ServiceInfo;
 import android.os.Build;
 import android.os.IBinder;
 import androidx.core.app.NotificationCompat;
+import androidx.core.app.RemoteInput;
 
 /**
  * Foreground Service persistente durante Modo Play.
- * Mantiene vivo el proceso en Android al ir a WhatsApp/Telegram y muestra en la
- * barra superior la tarea actual, el número de paso, el texto resumido y un
- * cronómetro nativo en vivo (cuenta regresiva o transcurrida).
+ * Canal IMPORTANCE_HIGH silencioso para mostrarse siempre en barra superior y pantalla
+ * de bloqueo con cuenta regresiva en vivo y botones rápidos (+5m / Siguiente / +Min o Silenciar).
  */
 public class EfectivaPlayForegroundService extends Service {
-    public static final String CHANNEL_ID = "efectiva_play_live_v43";
+    public static final String CHANNEL_ID = "efectiva_play_live_v49";
     public static final int NOTIF_ID = 4101;
     public static final String ACTION_UPDATE = "com.russellralt.efectiva.PLAY_LIVE_UPDATE";
     public static final String ACTION_STOP = "com.russellralt.efectiva.PLAY_LIVE_STOP";
@@ -30,6 +30,7 @@ public class EfectivaPlayForegroundService extends Service {
     public static final String EXTRA_STEP_TEXT = "stepText";
     public static final String EXTRA_HAS_COUNTDOWN = "hasCountdown";
     public static final String EXTRA_SECONDS = "seconds";
+    public static final String EXTRA_END_TIMESTAMP_MS = "endTimestampMs";
     public static final String EXTRA_IS_OVERDUE = "isOverdue";
 
     @Override
@@ -55,10 +56,21 @@ public class EfectivaPlayForegroundService extends Service {
                 ? intent.getStringExtra(EXTRA_STEP_TEXT) : "Ejecutando paso actual...";
         boolean hasCountdown = intent != null && intent.getBooleanExtra(EXTRA_HAS_COUNTDOWN, false);
         int seconds = intent != null ? intent.getIntExtra(EXTRA_SECONDS, 0) : 0;
+        long endTimestampMs = intent != null ? intent.getLongExtra(EXTRA_END_TIMESTAMP_MS, 0L) : 0L;
         boolean isOverdue = intent != null && intent.getBooleanExtra(EXTRA_IS_OVERDUE, false);
 
-        ensureChannel();
-        Notification notification = buildNotification(taskName, stepIndex, totalSteps, stepText, hasCountdown, seconds, isOverdue);
+        ensureChannelStatic(this);
+        Notification notification = buildPlayNotification(
+                this,
+                taskName,
+                stepIndex,
+                totalSteps,
+                stepText,
+                hasCountdown,
+                seconds,
+                endTimestampMs,
+                isOverdue
+        );
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
@@ -69,51 +81,59 @@ public class EfectivaPlayForegroundService extends Service {
         return START_STICKY;
     }
 
-    private void ensureChannel() {
+    public static void ensureChannelStatic(Context context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationChannel ch = new NotificationChannel(
                     CHANNEL_ID,
                     "Presentación en vivo (Modo Play)",
-                    NotificationManager.IMPORTANCE_DEFAULT
+                    NotificationManager.IMPORTANCE_HIGH
             );
-            ch.setDescription("Muestra la tarea, paso actual y cuenta regresiva en barra y pantalla de bloqueo.");
+            ch.setDescription("Muestra la tarea, paso actual, cuenta regresiva y controles rápidos en barra y pantalla de bloqueo.");
             ch.setSound(null, null);
             ch.enableVibration(false);
             ch.setShowBadge(false);
             ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
-            NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm != null) nm.createNotificationChannel(ch);
         }
     }
 
-    private Notification buildNotification(
+    public static Notification buildPlayNotification(
+            Context context,
             String taskName,
             int stepIndex,
             int totalSteps,
             String stepText,
             boolean hasCountdown,
             int seconds,
+            long endTimestampMs,
             boolean isOverdue
     ) {
-        int piFlags = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+        int immutableFlags = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
                 ? PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
                 : PendingIntent.FLAG_UPDATE_CURRENT;
+        int mutableFlags = PendingIntent.FLAG_UPDATE_CURRENT
+                | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ? PendingIntent.FLAG_MUTABLE : 0);
 
-        Intent openIntent = new Intent(this, MainActivity.class);
+        Intent openIntent = new Intent(context, MainActivity.class);
         openIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        PendingIntent openPi = PendingIntent.getActivity(this, 4110, openIntent, piFlags);
+        PendingIntent openPi = PendingIntent.getActivity(context, 4110, openIntent, immutableFlags);
 
-        Intent stopIntent = new Intent(this, EfectivaPlayForegroundService.class);
-        stopIntent.setAction(ACTION_STOP);
-        PendingIntent stopPi = PendingIntent.getService(this, 4111, stopIntent, piFlags);
+        Intent add5Intent = new Intent(context, EfectivaNotificationActionReceiver.class);
+        add5Intent.setAction(EfectivaNotificationActionReceiver.ACTION_EXTEND_5M);
+        PendingIntent add5Pi = PendingIntent.getBroadcast(context, 4113, add5Intent, immutableFlags);
 
-        Intent nextIntent = new Intent(this, EfectivaLoudAlarmService.class);
-        nextIntent.setAction(EfectivaLoudAlarmService.ACTION_STEP_NEXT);
-        PendingIntent nextPi = PendingIntent.getService(this, 4112, nextIntent, piFlags);
+        Intent nextIntent = new Intent(context, EfectivaNotificationActionReceiver.class);
+        nextIntent.setAction(EfectivaNotificationActionReceiver.ACTION_NEXT_STEP);
+        PendingIntent nextPi = PendingIntent.getBroadcast(context, 4112, nextIntent, immutableFlags);
 
-        Intent add5Intent = new Intent(this, EfectivaLoudAlarmService.class);
-        add5Intent.setAction(EfectivaLoudAlarmService.ACTION_STEP_ADD_5M);
-        PendingIntent add5Pi = PendingIntent.getService(this, 4113, add5Intent, piFlags);
+        Intent silenceIntent = new Intent(context, EfectivaNotificationActionReceiver.class);
+        silenceIntent.setAction(EfectivaNotificationActionReceiver.ACTION_SILENCE);
+        PendingIntent silencePi = PendingIntent.getBroadcast(context, 4114, silenceIntent, immutableFlags);
+
+        Intent customIntent = new Intent(context, EfectivaNotificationActionReceiver.class);
+        customIntent.setAction(EfectivaNotificationActionReceiver.ACTION_EXTEND_CUSTOM);
+        PendingIntent customPi = PendingIntent.getBroadcast(context, 4115, customIntent, mutableFlags);
 
         String shortBody = stepText.length() > 120 ? stepText.substring(0, 117) + "..." : stepText;
         String title;
@@ -125,34 +145,60 @@ public class EfectivaPlayForegroundService extends Service {
         if (isOverdue) {
             title = "⏰ 00:00 · " + taskName + " (Paso " + stepIndex + "/" + totalSteps + ")";
             useChronometer = false;
-        } else if (hasCountdown && seconds > 0) {
+        } else if (hasCountdown && (endTimestampMs > now || seconds > 0)) {
             title = "▶ " + taskName + " · Paso " + stepIndex + "/" + totalSteps;
-            chronometerWhen = now + ((long) seconds * 1000L);
+            chronometerWhen = (endTimestampMs > now) ? endTimestampMs : (now + ((long) seconds * 1000L));
             countDown = true;
+        } else if (hasCountdown) {
+            title = "⏰ 00:00 · " + taskName + " (Paso " + stepIndex + "/" + totalSteps + ")";
+            useChronometer = false;
         } else {
             title = "▶ " + taskName + " · Paso " + stepIndex + "/" + totalSteps;
             chronometerWhen = now - (Math.max(0L, (long) seconds) * 1000L);
             countDown = false;
         }
 
-        NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_ID)
+        NotificationCompat.Action add5Action = new NotificationCompat.Action.Builder(0, "⏱ +5 min", add5Pi)
+                .setAuthenticationRequired(false)
+                .build();
+
+        NotificationCompat.Action nextAction = new NotificationCompat.Action.Builder(0, "⏭ Siguiente", nextPi)
+                .setAuthenticationRequired(false)
+                .build();
+
+        NotificationCompat.Action thirdAction;
+        if (isOverdue) {
+            thirdAction = new NotificationCompat.Action.Builder(0, "🔇 Silenciar", silencePi)
+                    .setAuthenticationRequired(false)
+                    .build();
+        } else {
+            RemoteInput remoteInput = new RemoteInput.Builder(EfectivaNotificationActionReceiver.KEY_REMOTE_INPUT_MINUTES)
+                    .setLabel("Minutos extra (ej. 10)")
+                    .build();
+            thirdAction = new NotificationCompat.Action.Builder(0, "✏️ +Min", customPi)
+                    .addRemoteInput(remoteInput)
+                    .setAuthenticationRequired(false)
+                    .build();
+        }
+
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(context, CHANNEL_ID)
                 .setContentTitle(title)
                 .setContentText(shortBody)
                 .setStyle(new NotificationCompat.BigTextStyle().bigText(stepText))
                 .setSmallIcon(R.mipmap.ic_launcher)
-                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-                .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setCategory(isOverdue ? NotificationCompat.CATEGORY_ALARM : NotificationCompat.CATEGORY_PROGRESS)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
-                .setSilent(true)
                 .setShowWhen(useChronometer)
                 .setWhen(chronometerWhen)
                 .setUsesChronometer(useChronometer)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
                 .setContentIntent(openPi)
-                .addAction(0, "⏭ Siguiente", nextPi)
-                .addAction(0, "⏱ +5m", add5Pi)
-                .addAction(0, isOverdue ? "▶ Abrir" : "⏹ Detener", isOverdue ? openPi : stopPi);
+                .addAction(add5Action)
+                .addAction(nextAction)
+                .addAction(thirdAction);
 
         if (useChronometer && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             builder.setChronometerCountDown(countDown);

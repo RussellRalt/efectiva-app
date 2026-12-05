@@ -114,7 +114,7 @@ public class EfectivaLockScreenAlarmActivity extends AppCompatActivity {
 
         // Botón principal: SIGUIENTE PASO
         Button nextBtn = makeActionButton("⏭  SIGUIENTE PASO", "#10B981", "#FFFFFF", dp);
-        nextBtn.setOnClickListener(v -> sendAlarmAction(EfectivaLoudAlarmService.ACTION_STEP_NEXT));
+        nextBtn.setOnClickListener(v -> sendAlarmBroadcast(EfectivaNotificationActionReceiver.ACTION_NEXT_STEP));
         LinearLayout.LayoutParams nextLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, (int) (58 * dp));
         nextLp.bottomMargin = (int) (12 * dp);
@@ -126,17 +126,17 @@ public class EfectivaLockScreenAlarmActivity extends AppCompatActivity {
         extRow.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, (int) (54 * dp));
-        rowLp.bottomMargin = (int) (14 * dp);
+        rowLp.bottomMargin = (int) (12 * dp);
         extRow.setLayoutParams(rowLp);
 
         Button add5Btn = makeActionButton("⏱ +5 MIN", "#2563EB", "#FFFFFF", dp);
-        add5Btn.setOnClickListener(v -> sendAlarmAction(EfectivaLoudAlarmService.ACTION_STEP_ADD_5M));
+        add5Btn.setOnClickListener(v -> sendAlarmBroadcast(EfectivaNotificationActionReceiver.ACTION_EXTEND_5M));
         LinearLayout.LayoutParams lp5 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f);
         lp5.rightMargin = (int) (6 * dp);
         add5Btn.setLayoutParams(lp5);
 
         Button add10Btn = makeActionButton("⏱ +10 MIN", "#1D4ED8", "#FFFFFF", dp);
-        add10Btn.setOnClickListener(v -> sendAlarmAction(EfectivaLoudAlarmService.ACTION_STEP_ADD_10M));
+        add10Btn.setOnClickListener(v -> sendAlarmBroadcast(EfectivaNotificationActionReceiver.ACTION_EXTEND_10M));
         LinearLayout.LayoutParams lp10 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f);
         lp10.leftMargin = (int) (6 * dp);
         add10Btn.setLayoutParams(lp10);
@@ -144,6 +144,15 @@ public class EfectivaLockScreenAlarmActivity extends AppCompatActivity {
         extRow.addView(add5Btn);
         extRow.addView(add10Btn);
         root.addView(extRow);
+
+        // Botón: Silenciar alarma (calla el timbre dejando la barra activa en lock screen)
+        Button silenceBtn = makeActionButton("🔇 Silenciar alarma", "#334155", "#F8FAFC", dp);
+        silenceBtn.setOnClickListener(v -> sendAlarmBroadcast(EfectivaNotificationActionReceiver.ACTION_SILENCE));
+        LinearLayout.LayoutParams silenceLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, (int) (48 * dp));
+        silenceLp.bottomMargin = (int) (10 * dp);
+        silenceBtn.setLayoutParams(silenceLp);
+        root.addView(silenceBtn);
 
         // Botón secundario: Abrir Efectiva
         Button openBtn = makeActionButton("Abrir Efectiva", "#1E293B", "#CBD5E1", dp);
@@ -187,10 +196,10 @@ public class EfectivaLockScreenAlarmActivity extends AppCompatActivity {
         return b;
     }
 
-    private void sendAlarmAction(String action) {
-        Intent svc = new Intent(this, EfectivaLoudAlarmService.class);
-        svc.setAction(action);
-        try { startService(svc); } catch (Exception ignored) {}
+    private void sendAlarmBroadcast(String action) {
+        Intent bcast = new Intent(this, EfectivaNotificationActionReceiver.class);
+        bcast.setAction(action);
+        try { sendBroadcast(bcast); } catch (Exception ignored) {}
         finish();
     }
 }

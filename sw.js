@@ -1,4 +1,4 @@
-const CACHE = 'efectiva-v48';
+const CACHE = 'efectiva-v49';
 const APP_SHELL = [
   './',
   './index.html',

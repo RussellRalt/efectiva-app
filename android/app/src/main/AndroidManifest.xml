@@ -75,6 +75,11 @@
         </receiver>
 
         <receiver
+            android:name=".EfectivaNotificationActionReceiver"
+            android:enabled="true"
+            android:exported="false" />
+
+        <receiver
             android:name=".EfectivaIdleAlarmReceiver"
             android:enabled="true"
             android:exported="true">
